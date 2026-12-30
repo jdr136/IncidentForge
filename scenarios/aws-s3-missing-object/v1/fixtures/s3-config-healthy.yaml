@@ -1,0 +1,15 @@
+# S3 fixture definition for aws-s3-missing-object scenario.
+# Read by the AWSEmulatorAdapter (trusted) to provision the healthy baseline.
+# The AI investigator never sees this file.
+
+bucket: incidentforge-config-demo
+region: us-east-1
+objects:
+  - key: config/app.json
+    content_type: application/json
+    content: |
+      {
+        "app_name": "incidentforge-demo",
+        "log_level": "info",
+        "feature_flags": {"new_ui": true}
+      }

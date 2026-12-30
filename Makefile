@@ -101,9 +101,9 @@ test: ## Run unit + contract tests (no live infra required)
 	uv run pytest tests/unit/ -v --tb=short
 
 .PHONY: test-integration
-test-integration: ## Run integration tests (requires kind cluster)
+test-integration: ## Run integration tests (skips cleanly if kind cluster unavailable)
 	@printf "$(BOLD)Running integration tests…$(RESET)\n"
-	uv run pytest tests/integration/ -v --tb=short
+	PYTHONPATH="$(ROOT):$(API_DIR)" uv run pytest tests/integration/ -v --tb=short
 
 .PHONY: test-e2e
 test-e2e: ## Run end-to-end tests (requires both servers running)
@@ -144,22 +144,20 @@ benchmark: ## Run benchmark trials against all configured providers (make benchm
 
 # ── AWS Emulator ─────────────────────────────────────────────────────────────
 .PHONY: emulator-build
-emulator-build: ## Build the AWS Emulator Docker image (Apple Silicon / aarch64)
-	@printf "$(BOLD)Building AWS Emulator image…$(RESET)\n"
-	@printf "$(RED)TODO (IF-010):$(RESET) Complete infra/aws-emulator/Dockerfile per official AWS docs\n"
-	@printf "See docs/architecture-review.md §2.8 — AWS Emulator is P1\n"
+emulator-build: ## Build the AWS Emulator Docker image (aarch64)
+	bash scripts/emulator.sh build
 
 .PHONY: emulator-up
 emulator-up: ## Start the AWS Emulator on 127.0.0.1:9297
-	@printf "$(RED)TODO (IF-010):$(RESET) emulator-up not yet implemented\n"
+	bash scripts/emulator.sh up
 
 .PHONY: emulator-smoke
 emulator-smoke: ## Verify emulator HTTPS + required S3 operations
-	@printf "$(RED)TODO (IF-010):$(RESET) emulator-smoke not yet implemented\n"
+	bash scripts/emulator.sh smoke
 
 .PHONY: emulator-down
 emulator-down: ## Stop the AWS Emulator container
-	@printf "$(RED)TODO (IF-010):$(RESET) emulator-down not yet implemented\n"
+	bash scripts/emulator.sh down
 
 # ── Cleanup ───────────────────────────────────────────────────────────────────
 .PHONY: clean
