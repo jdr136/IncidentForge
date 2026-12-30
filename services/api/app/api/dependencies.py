@@ -111,3 +111,18 @@ def get_provider_adapter():
     """Deprecated: use get_provider_for_run(provider_id) instead."""
     registry = get_provider_registry()
     return next(iter(registry.values())) if registry else None
+
+
+@lru_cache(maxsize=1)
+def get_aws_emulator_adapter():
+    """Return the AWSEmulatorAdapter singleton, or None if safety checks fail."""
+    try:
+        from app.labs.aws_emulator.adapter import AWSEmulatorAdapter
+        from app.labs.aws_emulator.client import get_s3_client
+        client = get_s3_client()
+        adapter = AWSEmulatorAdapter(client, _SCENARIOS_ROOT)
+        logger.info("AWSEmulatorAdapter initialised")
+        return adapter
+    except Exception as exc:
+        logger.warning("AWSEmulatorAdapter unavailable: %s", exc)
+        return None
