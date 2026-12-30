@@ -3,12 +3,21 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from app.api.routes import benchmarks, health, providers, runs, scenarios
-from app.persistence.database import init_db
-from app.persistence.run_repository import RunRepository
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from dotenv import load_dotenv
+
+# Load .env from the project root (services/api/ is two levels down).
+# This must happen before importing app modules that read os.environ.
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+
+# noqa: E402 — these imports MUST come after load_dotenv() so that
+# route modules and dependencies read environment variables set from .env
+from app.api.routes import benchmarks, health, providers, runs, scenarios  # noqa: E402
+from app.persistence.database import init_db  # noqa: E402
+from app.persistence.run_repository import RunRepository  # noqa: E402
+from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
