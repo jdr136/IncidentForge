@@ -10,6 +10,7 @@ interface Props {
   runId: string | null;
   waiting: boolean;
   onTerminal: (run: RunResponse) => void;
+  allowVerify?: boolean;
 }
 
 function statusDot(status: RunStatus) {
@@ -24,10 +25,11 @@ function formatTime(iso: string) {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-export default function RunPanel({ title, runId, waiting, onTerminal }: Props) {
+export default function RunPanel({ title, runId, waiting, onTerminal, allowVerify = false }: Props) {
   const [run, setRun] = useState<RunResponse | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
   const terminalNotified = useRef(false);
   const onTerminalRef = useRef(onTerminal);
 
@@ -93,8 +95,25 @@ export default function RunPanel({ title, runId, waiting, onTerminal }: Props) {
   const diagnosis = diagnosisEvent?.payload?.diagnosis as Record<string, unknown> | undefined;
   const evalEvent = [...events].reverse().find(e => e.type === 'evaluation_completed');
   const evaluation = evalEvent?.payload?.evaluation as Record<string, unknown> | undefined;
+  const scoreEntries = Array.isArray(evaluation?.component_scores)
+    ? (evaluation.component_scores as Array<Record<string, unknown>>).map(
+        s => [String(s.dimension), s] as const,
+      )
+    : Object.entries(evaluation ?? {}).filter(([, v]) => typeof v === 'object' && v !== null && 'score' in (v as object));
 
   const dot = run ? statusDot(run.status) : waiting ? 'dot-running' : 'dot-idle';
+
+  const handleVerify = async () => {
+    if (!runId) return;
+    setVerifying(true);
+    try {
+      await api.runs.verify(runId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Verification failed');
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
@@ -118,8 +137,13 @@ export default function RunPanel({ title, runId, waiting, onTerminal }: Props) {
         <div className="card empty-state">Not started</div>
       ) : (
         <>
+          {allowVerify && run?.status === 'AWAITING_VERIFICATION' && (
+            <button className="primary" onClick={handleVerify} disabled={verifying}>
+              {verifying ? 'Verifying…' : '✓ Verify fix in sandbox'}
+            </button>
+          )}
+
           <div className="grid-2" style={{ gap: 12 }}>
-            {/* Diagnosis */}
             {diagnosis && (
               <div className="card">
                 <div className="section-title">AI Diagnosis</div>
@@ -141,7 +165,6 @@ export default function RunPanel({ title, runId, waiting, onTerminal }: Props) {
               </div>
             )}
 
-            {/* Evaluation */}
             {evaluation && (
               <div className="card">
                 <div className="section-title">Evaluation</div>
@@ -155,25 +178,22 @@ export default function RunPanel({ title, runId, waiting, onTerminal }: Props) {
                     ? '✓ Verified fix'
                     : evaluation.verification_status === 'failed'
                       ? '✗ Fix failed'
-                      : '~ Stub mode'}
+                      : '~ Not verified'}
                 </div>
-                {Object.entries(evaluation)
-                  .filter(([k]) => k !== 'verification_status' && k !== 'stub')
-                  .map(([key, val]) => {
-                    if (typeof val !== 'object' || val === null) return null;
-                    const v = val as { score: number; max: number; status: string };
-                    if (!('score' in v)) return null;
-                    return (
-                      <div key={key} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px solid var(--border)' }}>
-                        <span style={{ color: 'var(--text-muted)', textTransform: 'capitalize' }}>{key.replace(/_/g, ' ')}</span>
-                        <span>
-                          {v.status === 'not_evaluated'
-                            ? <span style={{ color: 'var(--text-muted)' }}>—</span>
-                            : <span><strong>{v.score}</strong><span style={{ color: 'var(--text-muted)' }}>/{v.max}</span></span>}
-                        </span>
-                      </div>
-                    );
-                  })}
+                {scoreEntries.map(([key, val]) => {
+                  const v = val as { score: number; max: number; status: string };
+                  if (!('score' in v)) return null;
+                  return (
+                    <div key={key} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px solid var(--border)' }}>
+                      <span style={{ color: 'var(--text-muted)', textTransform: 'capitalize' }}>{String(key).replace(/_/g, ' ')}</span>
+                      <span>
+                        {v.status === 'not_evaluated'
+                          ? <span style={{ color: 'var(--text-muted)' }}>—</span>
+                          : <span><strong>{v.score}</strong><span style={{ color: 'var(--text-muted)' }}>/{v.max}</span></span>}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -186,7 +206,6 @@ export default function RunPanel({ title, runId, waiting, onTerminal }: Props) {
             )}
           </div>
 
-          {/* Collapsible event timeline */}
           <details className="card">
             <summary className="section-title" style={{ cursor: 'pointer', marginBottom: 0 }}>
               Event timeline ({events.length})

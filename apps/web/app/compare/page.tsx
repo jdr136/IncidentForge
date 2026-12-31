@@ -7,6 +7,44 @@ import type { ProviderInfo, RunResponse, ScenarioMeta } from '../../lib/types';
 
 type Phase = 'idle' | 'left' | 'right' | 'done';
 
+const STORAGE_KEY = 'incidentforge:compare:v1';
+
+interface SavedState {
+  scenarioId: string;
+  leftProvider: string;
+  leftModel: string;
+  rightProvider: string;
+  rightModel: string;
+  leftRunId: string | null;
+  rightRunId: string | null;
+  phase: Phase;
+}
+
+function loadSaved(): SavedState | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as SavedState) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveState(state: SavedState) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage failures
+  }
+}
+
+function clearState() {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 export default function ComparePage() {
   const [scenarios, setScenarios] = useState<ScenarioMeta[]>([]);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -28,18 +66,35 @@ export default function ComparePage() {
         const [s, p] = await Promise.all([api.scenarios.list(), api.providers.list()]);
         setScenarios(s);
         setProviders(p);
-        const scenario = s[0];
-        if (scenario) setScenarioId(scenario.id);
         const available = p.filter(x => x.available);
         const first = available[0] ?? p[0];
         const second = available[1] ?? first;
-        if (first) {
-          setLeftProvider(first.provider_id);
-          setLeftModel(first.models[0] ?? '');
-        }
-        if (second) {
-          setRightProvider(second.provider_id);
-          setRightModel(second.models[0] ?? '');
+
+        const saved = loadSaved();
+        if (saved) {
+          setScenarioId(saved.scenarioId || (s[0]?.id ?? ''));
+          setLeftProvider(saved.leftProvider || first?.provider_id || '');
+          setLeftModel(saved.leftModel || first?.models[0] || '');
+          setRightProvider(saved.rightProvider || second?.provider_id || '');
+          setRightModel(saved.rightModel || second?.models[0] || '');
+          setPhase(saved.phase);
+          rightStarted.current = Boolean(saved.rightRunId) || saved.phase === 'right' || saved.phase === 'done';
+          if (saved.leftRunId) {
+            setLeftRun({ run_id: saved.leftRunId } as RunResponse);
+          }
+          if (saved.rightRunId) {
+            setRightRun({ run_id: saved.rightRunId } as RunResponse);
+          }
+        } else {
+          if (s[0]) setScenarioId(s[0].id);
+          if (first) {
+            setLeftProvider(first.provider_id);
+            setLeftModel(first.models[0] ?? '');
+          }
+          if (second) {
+            setRightProvider(second.provider_id);
+            setRightModel(second.models[0] ?? '');
+          }
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to load scenarios/providers');
@@ -47,6 +102,20 @@ export default function ComparePage() {
     };
     load();
   }, []);
+
+  // Persist comparison state so a refresh doesn't lose the runs.
+  useEffect(() => {
+    saveState({
+      scenarioId,
+      leftProvider,
+      leftModel,
+      rightProvider,
+      rightModel,
+      leftRunId: leftRun?.run_id ?? null,
+      rightRunId: rightRun?.run_id ?? null,
+      phase,
+    });
+  }, [scenarioId, leftProvider, leftModel, rightProvider, rightModel, leftRun, rightRun, phase]);
 
   const selectedScenario = scenarios.find(s => s.id === scenarioId);
   const leftProviderInfo = providers.find(p => p.provider_id === leftProvider);
@@ -96,6 +165,7 @@ export default function ComparePage() {
   const handleRightTerminal = useCallback(() => setPhase('done'), []);
 
   const handleReset = () => {
+    clearState();
     setLeftRun(null);
     setRightRun(null);
     setPhase('idle');
@@ -112,7 +182,6 @@ export default function ComparePage() {
         </div>
       </div>
 
-      {/* Setup form */}
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="section-title">Comparison setup</div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -217,19 +286,20 @@ export default function ComparePage() {
         )}
       </div>
 
-      {/* Side-by-side panels */}
       <div className="grid-2" style={{ gap: 16, alignItems: 'start' }}>
         <RunPanel
           title={`${leftProvider || 'Left'}${leftModel ? ` / ${leftModel}` : ''}`}
           runId={leftRun?.run_id ?? null}
           waiting={false}
           onTerminal={handleLeftTerminal}
+          allowVerify={phase === 'left'}
         />
         <RunPanel
           title={`${rightProvider || 'Right'}${rightModel ? ` / ${rightModel}` : ''}`}
           runId={rightRun?.run_id ?? null}
           waiting={phase === 'left'}
           onTerminal={handleRightTerminal}
+          allowVerify={phase === 'right'}
         />
       </div>
 
