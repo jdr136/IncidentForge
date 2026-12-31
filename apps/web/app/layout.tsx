@@ -14,6 +14,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <span className="nav-logo">⚡ IncidentForge</span>
           <a href="/" className="nav-link">Scenarios</a>
           <a href="/benchmarks" className="nav-link">Benchmarks</a>
+          <a href="/compare" className="nav-link">Compare</a>
         </nav>
         {children}
       </body>

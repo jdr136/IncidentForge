@@ -58,9 +58,11 @@ The investigator **cannot** write to the cluster, call real AWS, execute shell c
 |---|---|---|---|
 | `k8s-readiness-path` | Kubernetes | Readiness probe points at `/health` (app only serves `/healthz`) | Set probe path back to `/healthz` |
 | `k8s-service-selector` | Kubernetes | Service selector label mismatch — pods healthy, zero endpoints | Restore correct label selector |
+| `k8s-crashloop-configmap` | Kubernetes | ConfigMap contains invalid JSON; logs include a red-herring memory line | Restore fixture config (rollout restart, checksum verified) |
 | `aws-s3-missing-object` | AWS Emulator | Config object deleted from S3 bucket | Restore fixture object (checksum verified) |
 
-The AWS scenario (P1) requires the AWS Emulator to pass a smoke test first.
+The AWS scenario requires the local AWS Emulator (`make emulator-up`); it
+stays disabled in the benchmark until the emulator smoke test passes.
 
 ---
 
@@ -138,6 +140,30 @@ With both servers running and `OPENAI_API_KEY` set:
 
 ---
 
+## Benchmarks and model comparison
+
+Run N trials of every scenario against every configured provider:
+
+```bash
+make benchmark TRIALS=3
+# or target specific providers/scenarios:
+python3 scripts/benchmark.py --provider openai --provider anthropic \
+  --scenario k8s-readiness-path --trials 5
+```
+
+The benchmark refuses to include results from labs that aren't in real mode
+(the AWS scenario is skipped until `make emulator-up` + `make emulator-smoke`
+passes). Results are printed as a table and saved to
+`data/benchmark_<timestamp>.json`.
+
+For a live head-to-head in the browser, open
+**http://localhost:3000/compare** (or run `make compare`). Pick a scenario and
+two models; the left model runs first, then the right model runs automatically
+because the lab lock serialises runs. Both diagnoses, evidence counts and
+verification outcomes are shown side by side.
+
+---
+
 ## Make targets
 
 | Target | What it does |
@@ -146,6 +172,8 @@ With both servers running and `OPENAI_API_KEY` set:
 | `make bootstrap` | Install Python + Node deps, create kind cluster, apply RBAC |
 | `make dev-api` | Start FastAPI dev server on :8000 (auto-reload) |
 | `make dev-web` | Start Next.js dev server on :3000 |
+| `make benchmark TRIALS=3` | Benchmark all configured models against all real labs |
+| `make compare` | Open the side-by-side model comparison UI |
 | `make test` | Unit + contract + security tests (no live infra required) |
 | `make test-integration` | Integration tests (requires kind cluster) |
 | `make lint` | Ruff linter |

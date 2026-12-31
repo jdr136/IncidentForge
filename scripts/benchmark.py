@@ -347,6 +347,29 @@ def main() -> None:
         print("ERROR: No scenarios found.")
         sys.exit(1)
 
+    # Lab readiness: skip scenarios whose lab is not in real mode.
+    # Running a scenario in STUB mode would produce fake results.
+    labs = api_get(base, "/api/v1/labs/health").get("labs", {})
+    real_scenarios = []
+    skipped = []
+    for scenario in scenarios:
+        lab = labs.get(scenario["environment"], {})
+        if lab.get("real_mode"):
+            real_scenarios.append(scenario)
+        else:
+            skipped.append(scenario)
+    for scenario in skipped:
+        print(f"SKIP: {scenario['id']} — {scenario['environment']} lab is not in real mode")
+    if skipped:
+        print(
+            "  Start the lab (make bootstrap / make emulator-up) or pass "
+            "--scenario for a specific lab.\n"
+        )
+    scenarios = real_scenarios
+    if not scenarios:
+        print("ERROR: No scenarios are runnable in real mode. Nothing to benchmark.")
+        sys.exit(1)
+
     total = len(providers) * len(scenarios) * args.trials
     print(f"\nRunning {total} trial(s): {len(scenarios)} scenario(s) × "
           f"{len(providers)} provider(s) × {args.trials} trial(s)")

@@ -62,6 +62,9 @@ CFG
     echo "[emulator]"
     grep -E '^aws_(access_key_id|secret_access_key)' "$CONFIG_DIR/emulator_credentials"
   } > "$SDK_DIR/credentials"
+  # The emulator config uses the s3v4 signature version.
+  sed -i.bak '/^s3 =/d' "$SDK_DIR/config" 2>/dev/null || true
+  printf '\ns3 =\n  signature_version = s3v4\n' >> "$SDK_DIR/config"
 }
 
 cmd_down() {

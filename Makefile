@@ -151,6 +151,10 @@ benchmark: ## Run benchmark trials against all configured providers (make benchm
 	@printf "API: $(GREEN)online$(RESET)\n\n"
 	python3 scripts/benchmark.py --trials $${TRIALS:-3} $${PROVIDER:+--provider $${PROVIDER}}
 
+.PHONY: compare
+compare: ## Run side-by-side model comparison in the browser
+	@printf "Open $(CYAN)http://localhost:3000/compare$(RESET) and pick two models.\n"
+
 # ── AWS Emulator ─────────────────────────────────────────────────────────────
 .PHONY: emulator-build
 emulator-build: ## Build the AWS Emulator Docker image (aarch64)
@@ -162,7 +166,9 @@ emulator-up: ## Start the AWS Emulator on 127.0.0.1:9297
 
 .PHONY: emulator-smoke
 emulator-smoke: ## Verify emulator HTTPS + required S3 operations
-	bash scripts/emulator.sh smoke
+	@printf "$(BOLD)Running AWS Emulator smoke tests…$(RESET)\n"
+	set -a && . ./.env 2>/dev/null || true; set +a; \
+	PYTHONPATH="$(ROOT):$(API_DIR)" uv run python scripts/emulator_smoke.py
 
 .PHONY: emulator-down
 emulator-down: ## Stop the AWS Emulator container
