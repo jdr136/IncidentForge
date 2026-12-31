@@ -79,6 +79,10 @@ metadata:
     app.kubernetes.io/part-of: incidentforge
 spec:
   replicas: 1
+  # Recreate ensures the broken config is exercised: RollingUpdate would keep
+  # the old healthy pod alive forever when the new pod never becomes ready.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: api

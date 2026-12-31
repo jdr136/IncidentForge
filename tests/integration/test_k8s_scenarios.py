@@ -69,6 +69,29 @@ async def test_service_selector_full_cycle():
 
 
 @requires_cluster
+async def test_crashloop_configmap_full_cycle():
+    """Baseline → corrupt ConfigMap → confirm CrashLoopBackOff → restore → verify."""
+    adapter = KubernetesAdapter(get_controller_client(), SCENARIOS_ROOT)
+    ctx = make_context("k8s-crashloop-configmap", run_id="run_int_crashloop")
+    try:
+        assert (await adapter.prepare(ctx)).success
+        assert (await adapter.inject(ctx)).success
+        fault = await adapter.confirm_fault(ctx)
+        assert fault.success, f"fault not manifested: {fault.message}"
+
+        fix = ApprovedRemediation(
+            action_type="k8s.restore_configmap_from_fixture",
+            target_ref="api-config",
+            parameters={"key": "config.json"},
+        )
+        assert (await adapter.apply_remediation(ctx, fix)).success
+        verified = await adapter.verify(ctx)
+        assert verified.success, f"verification failed: {verified.message}"
+    finally:
+        await adapter.cleanup(ctx)
+
+
+@requires_cluster
 async def test_policy_denied_for_unapproved_action():
     """An action not in allowed_remediations is denied before touching the cluster."""
     adapter = KubernetesAdapter(get_controller_client(), SCENARIOS_ROOT)

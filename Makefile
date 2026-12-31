@@ -50,7 +50,7 @@ doctor: ## Check all prerequisites (docker, kubectl, kind, python, node, ports)
 .PHONY: bootstrap
 bootstrap: install-python install-node kind-create kind-rbac kind-kubeconfig ## Install deps, create cluster, apply RBAC, generate kubeconfigs
 	@printf "$(GREEN)$(BOLD)Bootstrap complete.$(RESET)\n"
-	@printf "Next: add KUBECONFIG_OBSERVER and KUBECONFIG_CONTROLLER to .env\n"
+	@printf "Kubeconfigs written to data/kubeconfigs/ (already set in .env.example)\n"
 	@printf "Then: $(CYAN)make dev-api$(RESET)  /  $(CYAN)make dev-web$(RESET)\n"
 
 .PHONY: install-python

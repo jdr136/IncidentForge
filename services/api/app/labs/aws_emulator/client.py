@@ -18,6 +18,7 @@ from pathlib import Path
 
 import boto3
 from botocore.config import Config
+from botocore.credentials import Credentials
 
 
 class EmulatorSafetyError(Exception):
@@ -70,13 +71,22 @@ def get_s3_client():
     """
     Return a boto3 S3 client configured for the local emulator.
     Raises EmulatorSafetyError if any safety condition fails.
+
+    Credentials are read directly from the emulator's generated
+    emulator_credentials file (standard AWS format, [default] profile),
+    because the emulator requires request authentication and its file
+    uses its own profile name.
     """
     cfg = check_safety_conditions()
-    session = boto3.Session(profile_name=cfg["profile_name"])
+    credentials = _load_emulator_credentials()
+    session = boto3.Session(
+        aws_access_key_id=credentials.access_key,
+        aws_secret_access_key=credentials.secret_key,
+        region_name=cfg["region_name"],
+    )
     return session.client(
         "s3",
         endpoint_url=cfg["endpoint_url"],
-        region_name=cfg["region_name"],
         verify=cfg["ca_bundle"],
         config=Config(
             retries={"max_attempts": 2},
@@ -84,3 +94,38 @@ def get_s3_client():
             read_timeout=10,
         ),
     )
+
+
+def _load_emulator_credentials() -> Credentials:
+    """
+    Read the emulator's generated credentials file.
+
+    Expected format (standard AWS credentials):
+        [default]
+        aws_access_key_id = ...
+        aws_secret_access_key = ...
+
+    The path is taken from AWS_EMULATOR_CREDENTIALS if set, otherwise
+    derived from AWS_SHARED_CREDENTIALS_FILE.
+    """
+    path = os.environ.get(
+        "AWS_EMULATOR_CREDENTIALS",
+        os.environ.get("AWS_SHARED_CREDENTIALS_FILE", ""),
+    )
+    if not path:
+        raise EmulatorSafetyError(
+            "AWS_EMULATOR_CREDENTIALS or AWS_SHARED_CREDENTIALS_FILE must be "
+            "set to the emulator credentials file."
+        )
+    values: dict[str, str] = {}
+    for raw in Path(path).read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("[") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip()
+    access_key = values.get("aws_access_key_id")
+    secret_key = values.get("aws_secret_access_key")
+    if not access_key or not secret_key:
+        raise EmulatorSafetyError(f"Emulator credentials missing from {path}")
+    return Credentials(access_key=access_key, secret_key=secret_key)

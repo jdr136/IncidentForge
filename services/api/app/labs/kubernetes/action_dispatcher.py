@@ -7,6 +7,7 @@ Used by KubernetesAdapter.inject() and KubernetesAdapter.apply_remediation().
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 
 from kubernetes import client
 from kubernetes.client import ApiClient
@@ -102,6 +103,9 @@ async def _corrupt_configmap_data(
     core_v1 = client.CoreV1Api(api_client)
     patch = {"data": {key: value}}
     core_v1.patch_namespaced_config_map(name=ref, namespace=context.namespace, body=patch)
+    # ConfigMap changes do not restart running pods. Roll the deployment so
+    # the scenario's crash/restore is actually observable.
+    _restart_deployment(context.namespace, parameters.get("deployment", "api"), api_client)
     return CheckResult.ok(
         "CONFIGMAP_CORRUPTED",
         f"ConfigMap '{ref}' key '{key}' set to invalid content",
@@ -127,7 +131,25 @@ async def _restore_configmap_from_fixture(
     core_v1 = client.CoreV1Api(api_client)
     patch = {"data": {key: content}}
     core_v1.patch_namespaced_config_map(name=ref, namespace=context.namespace, body=patch)
+    _restart_deployment(context.namespace, parameters.get("deployment", "api"), api_client)
     return CheckResult.ok(
         "CONFIGMAP_RESTORED",
         f"ConfigMap '{ref}' key '{key}' restored to fixture content",
     )
+
+
+def _restart_deployment(namespace: str, name: str, api_client: ApiClient) -> None:
+    """Trigger a rolling restart by patching a pod-template annotation."""
+    apps_v1 = client.AppsV1Api(api_client)
+    patch = {
+        "spec": {
+            "template": {
+                "metadata": {
+                    "annotations": {
+                        "incidentforge.io/restarted-at": datetime.now(UTC).isoformat()
+                    }
+                }
+            }
+        }
+    }
+    apps_v1.patch_namespaced_deployment(name=name, namespace=namespace, body=patch)
