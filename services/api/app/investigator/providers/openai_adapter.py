@@ -176,7 +176,28 @@ class OpenAIProviderAdapter:
                 break
             messages.extend(tool_response_messages)
 
-        # If we exhausted budget without a diagnosis, produce UNKNOWN
+        # If the budget ran out before the model chose to submit, make one
+        # final forced call with the evidence already gathered.
+        if diagnosis is None:
+            response = await self._client.chat.completions.create(
+                model=self._model,
+                messages=messages,
+                tools=openai_tools,
+                tool_choice={
+                    "type": "function",
+                    "function": {"name": SUBMIT_DIAGNOSIS_TOOL_NAME},
+                },
+                temperature=temperature,
+                seed=seed,
+            )
+            msg = response.choices[0].message
+            for tc in (msg.tool_calls or []):
+                fn_name = decode_tool_name(tc.function.name, [t.name for t in tools])
+                if fn_name == SUBMIT_DIAGNOSIS_TOOL_NAME:
+                    try:
+                        diagnosis = _parse_diagnosis(json.loads(tc.function.arguments))
+                    except json.JSONDecodeError:
+                        pass
         if diagnosis is None:
             diagnosis = Diagnosis(
                 root_cause_id="UNKNOWN",

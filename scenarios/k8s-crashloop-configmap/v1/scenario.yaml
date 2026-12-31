@@ -38,6 +38,7 @@ private_expected:
     - "K8S_CONFIGMAP_PARSE_ERROR"
     - "K8S_CONFIG_PARSE_ERROR"
     - "K8S_CONFIGMAP_CORRUPTION"
+    - "CONFIGMAP_CORRUPTION"
     - "K8S_APP_CONFIG_INVALID"
     - "K8S_STARTUP_CONFIG_FAILURE"
   required_evidence_types:

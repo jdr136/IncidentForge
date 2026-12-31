@@ -239,7 +239,6 @@ def print_results(all_results: list[dict], providers: list[dict]) -> None:
     print(f"Date:      {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
     print()
 
-    # Group by provider × scenario
     by_provider: dict[str, dict[str, list[dict]]] = {}
     for r in all_results:
         key = f"{r['provider']}/{r['model']}"
@@ -279,32 +278,43 @@ def print_results(all_results: list[dict], providers: list[dict]) -> None:
                 err = f"  {RED}ERROR: {t['error'][:50]}{RESET}" if t.get("error") else ""
                 stub_marker = f"  {YELLOW}[STUB]{RESET}" if t.get("stub") else ""
 
-                print(f"    Trial {t['trial']}: {correct_sym}  {rc:<35} conf={conf}  {tools}  {dur}{verify_sym}{stub_marker}{err}")
+                print(
+                    f"    Trial {t['trial']}: {correct_sym}  {rc:<35} "
+                    f"conf={conf}  {tools}  {dur}{verify_sym}{stub_marker}{err}"
+                )
 
-                if not t.get("stub"):
+                if t.get("stub"):
+                    continue
+                # Only completed runs count toward accuracy; infra failures
+                # (FAILED before diagnosis) are not model errors.
+                if t["status"] == "COMPLETED":
                     total_runs += 1
                     if t["correct"]:
                         total_correct += 1
-                if t["verification_status"] in ("passed", "failed") and not t.get("stub"):
+                if t["verification_status"] in ("passed", "failed"):
                     total_verifiable += 1
                     if t["verification_status"] == "passed":
                         total_verified += 1
-                # A run that failed before diagnosis is an infrastructure
-                # failure, not model error; exclude it from accuracy.
-                if not t.get("stub") and t["status"] == "COMPLETED":
-                    total_runs += 1
-                    if t["correct"]:
-                        total_correct += 1
+                if t["tool_calls"] is not None:
+                    all_tools.append(t["tool_calls"])
+                if t["duration_ms"] is not None:
+                    all_durations.append(t["duration_ms"])
 
         print(f"\n{BOLD}  Summary{RESET}")
         if total_runs:
             acc_pct = total_correct / total_runs * 100
             acc_col = GREEN if acc_pct >= 80 else YELLOW if acc_pct >= 50 else RED
-            print(f"  Root-cause accuracy:   {acc_col}{total_correct}/{total_runs} ({acc_pct:.0f}%){RESET}")
+            print(
+                f"  Root-cause accuracy:   {acc_col}{total_correct}/{total_runs} "
+                f"({acc_pct:.0f}%){RESET}"
+            )
         if total_verifiable:
             fix_pct = total_verified / total_verifiable * 100
             fix_col = GREEN if fix_pct >= 80 else YELLOW if fix_pct >= 50 else RED
-            print(f"  Verified fix rate:     {fix_col}{total_verified}/{total_verifiable} ({fix_pct:.0f}%){RESET}")
+            print(
+                f"  Verified fix rate:     {fix_col}{total_verified}/{total_verifiable} "
+                f"({fix_pct:.0f}%){RESET}"
+            )
         if all_tools:
             median_tools = sorted(all_tools)[len(all_tools) // 2]
             print(f"  Median tool calls:     {median_tools}")

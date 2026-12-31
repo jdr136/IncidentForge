@@ -156,6 +156,25 @@ The benchmark refuses to include results from labs that aren't in real mode
 passes). Results are printed as a table and saved to
 `data/benchmark_<timestamp>.json`.
 
+### Latest results
+
+gpt-4o, 3 trials per scenario, temperature 0, 2026-12-31. All runs against
+real local infrastructure (kind + AWS Emulator). Raw data:
+`data/benchmark_20261231T203343.json`.
+
+| Scenario | Root cause | Verified fix |
+|---|---|---|
+| `aws-s3-missing-object` | 3/3 (100%) | 3/3 (100%) |
+| `k8s-crashloop-configmap` | 3/3 (100%) | 3/3 (100%) |
+| `k8s-service-selector` | 2/3 (67%) | 2/2 (100%) |
+| `k8s-readiness-path` | 1/3 (33%) | 1/1 (100%) |
+| **Overall** | **9/12 (75%)** | **9/9 (100%)** |
+
+The headline result: **every fix the model proposed and the typed policy
+allowed actually worked when applied to real infrastructure**. The
+`not_evaluated` cases are runs where the model returned `UNKNOWN` and
+proposed no fix, so there was nothing to verify.
+
 For a live head-to-head in the browser, open
 **http://localhost:3000/compare** (or run `make compare`). Pick a scenario and
 two models; the left model runs first, then the right model runs automatically

@@ -177,7 +177,21 @@ class AnthropicProviderAdapter:
             if tool_results:
                 messages.append({"role": "user", "content": tool_results})
 
-        # Budget exhausted without a diagnosis
+        # Budget exhausted without a diagnosis — force one final submission.
+        if diagnosis is None:
+            response = await self._client.messages.create(
+                model=self._model,
+                max_tokens=MAX_TOKENS,
+                system=system_prompt,
+                messages=messages,
+                tools=anthropic_tools,
+                tool_choice={"type": "tool", "name": SUBMIT_DIAGNOSIS_TOOL_NAME},
+                temperature=temperature,
+            )
+            for block in response.content:
+                if block.type == "tool_use" and block.name == SUBMIT_DIAGNOSIS_TOOL_NAME:
+                    diagnosis = _parse_diagnosis(block.input)
+                    break
         if diagnosis is None:
             diagnosis = Diagnosis(
                 root_cause_id="UNKNOWN",
