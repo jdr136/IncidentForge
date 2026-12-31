@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import CopyMarkdownButton from './CopyMarkdownButton';
 import type { RunEvent, RunResponse, RunStatus } from '../lib/types';
 import { TERMINAL_STATUSES } from '../lib/types';
 
@@ -142,6 +143,9 @@ export default function RunPanel({ title, runId, waiting, onTerminal, allowVerif
               {verifying ? 'Verifying…' : '✓ Verify fix in sandbox'}
             </button>
           )}
+          <div>
+            <CopyMarkdownButton runId={runId} />
+          </div>
 
           <div className="grid-2" style={{ gap: 12 }}>
             {diagnosis && (

@@ -30,5 +30,10 @@ export const api = {
       request<{ run_id: string; status: string }>(`/runs/${id}/verify`, { method: 'POST' }),
     cancel: (id: string) =>
       request<{ run_id: string; status: string }>(`/runs/${id}/cancel`, { method: 'POST' }),
+    reportMarkdown: async (id: string) => {
+      const res = await fetch(`${BASE}/runs/${id}/report.md`);
+      if (!res.ok) throw new Error(`Failed to load report (${res.status})`);
+      return res.text();
+    },
   },
 };

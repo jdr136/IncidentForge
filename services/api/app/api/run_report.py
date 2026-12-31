@@ -1,0 +1,145 @@
+"""Markdown report generator for a single run.
+
+Designed to be copied from the UI and pasted into a chat/CLI so an agent can
+diagnose failures without screenshots. Private scenario fields and secret
+material are never included.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from app.persistence.event_repository import EventRepository
+from app.persistence.evidence_repository import EvidenceRepository
+from app.persistence.models import RunRecord
+
+
+def _compact(value: Any, limit: int = 1800) -> str:
+    try:
+        text = json.dumps(value, indent=2, default=str)
+    except Exception:
+        text = str(value)
+    if len(text) > limit:
+        return text[:limit] + "\n... [truncated]"
+    return text
+
+
+def _diagnosis(events: list) -> dict | None:
+    for ev in reversed(events):
+        if ev.type.value == "diagnosis_completed" and ev.payload.get("diagnosis"):
+            return ev.payload["diagnosis"]
+    return None
+
+
+def _evaluation(events: list) -> dict | None:
+    for ev in reversed(events):
+        if ev.type.value == "evaluation_completed":
+            return ev.payload.get("evaluation") or ev.payload
+    return None
+
+
+async def render_run_markdown(run: RunRecord) -> str:
+    events = await EventRepository().list_since(run.id, 0)
+    evidence = await EvidenceRepository().list_by_run(run.id)
+    diagnosis = _diagnosis(events) or {}
+    evaluation = _evaluation(events) or {}
+
+    lines: list[str] = []
+    lines.append(f"# IncidentForge Run Report: {run.id}")
+    lines.append("")
+    lines.append("## Run")
+    lines.append("")
+    lines.append(f"- Scenario: `{run.scenario_id}` v{run.scenario_version}")
+    lines.append(f"- Provider: `{run.provider}`")
+    lines.append(f"- Model: `{run.model}`")
+    lines.append(f"- Status: `{run.status.value}`")
+    lines.append(f"- Started: {run.created_at.isoformat()}")
+    lines.append(f"- Updated: {run.updated_at.isoformat()}")
+    if run.error_code:
+        lines.append(f"- Error code: `{run.error_code}`")
+
+    lines.append("")
+    lines.append("## Diagnosis")
+    lines.append("")
+    if diagnosis:
+        lines.append(f"- Root cause: `{diagnosis.get('root_cause_id')}`")
+        lines.append(f"- Confidence: {diagnosis.get('confidence')}")
+        lines.append(f"- Summary: {diagnosis.get('summary')}")
+        if diagnosis.get("limitations"):
+            lines.append(f"- Limitations: {diagnosis.get('limitations')}")
+        remediation = diagnosis.get("remediation")
+        if remediation:
+            lines.append("- Proposed remediation:")
+            lines.append("")
+            lines.append("```json")
+            lines.append(_compact(remediation))
+            lines.append("```")
+        else:
+            lines.append("- Proposed remediation: none")
+    else:
+        lines.append("No diagnosis was recorded.")
+
+    lines.append("")
+    lines.append("## Evaluation")
+    lines.append("")
+    if evaluation:
+        lines.append(f"- Verification status: `{evaluation.get('verification_status')}`")
+        for score in evaluation.get("component_scores", []):
+            lines.append(
+                f"- {score.get('dimension')}: {score.get('score')}/{score.get('max')} "
+                f"({score.get('status')}) — {score.get('reason')}"
+            )
+        if evaluation.get("validation_errors"):
+            lines.append("- Validation errors:")
+            for err in evaluation["validation_errors"]:
+                lines.append(f"  - {err}")
+    else:
+        lines.append("No evaluation was recorded.")
+
+    lines.append("")
+    lines.append("## Events")
+    lines.append("")
+    for ev in events:
+        lines.append(
+            f"- `{ev.at.isoformat()}` `{ev.stage.value}` `{ev.type.value}` — {ev.message}"
+        )
+        if ev.type.value == "run_failed":
+            lines.append("")
+            lines.append("```json")
+            lines.append(_compact(ev.payload))
+            lines.append("```")
+            lines.append("")
+
+    lines.append("")
+    lines.append("## Tool calls")
+    lines.append("")
+    tool_events = [ev for ev in events if ev.type.value == "tool_observation"]
+    if not tool_events:
+        lines.append("No tool calls were recorded.")
+    for ev in tool_events:
+        payload = ev.payload
+        lines.append(
+            f"- `{payload.get('tool')}` — evidence="
+            f"{payload.get('evidence_ids')} error={payload.get('error')}"
+        )
+
+    lines.append("")
+    lines.append("## Evidence payloads")
+    lines.append("")
+    if not evidence:
+        lines.append("No evidence was recorded.")
+    for item in evidence:
+        lines.append(f"### {item.evidence_id} — `{item.tool_name}`")
+        lines.append("")
+        lines.append("```json")
+        lines.append(_compact(item.payload))
+        lines.append("```")
+        lines.append("")
+
+    lines.append("---")
+    lines.append("")
+    lines.append(
+        "Generated by IncidentForge. Private scenario answer keys, fault "
+        "definitions and credentials are intentionally omitted."
+    )
+    return "\n".join(lines)

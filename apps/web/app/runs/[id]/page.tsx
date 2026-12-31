@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { api } from '../../../lib/api';
+import CopyMarkdownButton from '../../../components/CopyMarkdownButton';
 import type { RunEvent, RunResponse, RunStatus } from '../../../lib/types';
 import { TERMINAL_STATUSES } from '../../../lib/types';
 
@@ -93,11 +94,14 @@ export default function RunPage() {
             {run?.run_id} · {run?.provider}/{run?.model} · {run?.status}
           </div>
         </div>
-        {run?.status === 'AWAITING_VERIFICATION' && (
-          <button className="primary" onClick={handleVerify} disabled={verifying}>
-            {verifying ? 'Verifying…' : '✓ Verify fix in sandbox'}
-          </button>
-        )}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <CopyMarkdownButton runId={runId} />
+          {run?.status === 'AWAITING_VERIFICATION' && (
+            <button className="primary" onClick={handleVerify} disabled={verifying}>
+              {verifying ? 'Verifying…' : '✓ Verify fix in sandbox'}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid-2" style={{ gap: 16 }}>

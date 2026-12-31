@@ -19,6 +19,7 @@ from app.api.dependencies import (
     get_provider_for_run,
     get_scenario_registry,
 )
+from app.api.run_report import render_run_markdown
 from app.domain.event_bus import event_bus
 from app.domain.orchestrator import run_scenario, run_verification
 from app.persistence.event_repository import EventRepository
@@ -307,3 +308,21 @@ async def export_run(run_id: str) -> dict:
         "events": safe_events,
         "_note": "Private scenario data, credentials and raw evidence excluded from this export.",
     }
+
+
+@router.get("/runs/{run_id}/report.md", response_class=Response)
+async def run_report_markdown(run_id: str) -> Response:
+    """
+    Return a self-contained Markdown diagnostic report for a run.
+
+    Designed to be copied and pasted into a chat/CLI so an agent can
+    diagnose failures without screenshots.
+    """
+    run = await RunRepository().get(run_id)
+    if run is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "RUN_NOT_FOUND", "message": f"Run {run_id} not found"},
+        )
+    markdown = await render_run_markdown(run)
+    return Response(content=markdown, media_type="text/markdown")
