@@ -85,9 +85,10 @@ class TestBuildOpenAITools:
         assert "submit_diagnosis" in names
 
     def test_all_tools_included(self):
+        from app.investigator.tool_names import encode_tool_name
         tools = _build_openai_tools([make_tool()], max_calls=12)
         names = [t["function"]["name"] for t in tools]
-        assert "k8s.list_pods" in names
+        assert encode_tool_name("k8s.list_pods") in names
 
     def test_submit_diagnosis_has_required_params(self):
         tools = _build_openai_tools([], max_calls=12)

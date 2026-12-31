@@ -61,8 +61,16 @@ async def k8s_get_deployment(context: RunContext, args: dict, api_client: ApiCli
             "image": c.image,
             "readiness_probe": _safe_probe(c.readiness_probe),
             "liveness_probe": _safe_probe(c.liveness_probe),
-            # Intentionally omit: env, envFrom, volumeMounts (may contain secret refs)
+            # Intentionally omit env values, envFrom and secret refs.
         })
+    # ConfigMap volume names are not secret; they identify which resource a
+    # remediation must target. Secret volumes are redacted.
+    volumes = []
+    for volume in (dep.spec.template.spec.volumes or []):
+        if volume.config_map:
+            volumes.append({"name": volume.name, "config_map": volume.config_map.name})
+        elif volume.secret:
+            volumes.append({"name": volume.name, "secret": "<redacted>"})
     return {
         "name": dep.metadata.name,
         "replicas": dep.spec.replicas,
@@ -70,6 +78,7 @@ async def k8s_get_deployment(context: RunContext, args: dict, api_client: ApiCli
         "ready_replicas": dep.status.ready_replicas,
         "selector": dep.spec.selector.match_labels,
         "containers": containers,
+        "config_map_volumes": volumes,
     }
 
 
@@ -77,7 +86,6 @@ async def k8s_get_service(context: RunContext, args: dict, api_client: ApiClient
     name = args["name"]
     core_v1 = client.CoreV1Api(api_client)
     svc = core_v1.read_namespaced_service(name=name, namespace=context.namespace)
-    # Count ready endpoints
     try:
         discovery = client.DiscoveryV1Api(api_client)
         slices = discovery.list_namespaced_endpoint_slice(
@@ -102,10 +110,26 @@ async def k8s_get_service(context: RunContext, args: dict, api_client: ApiClient
     }
 
 
+async def k8s_list_services(context: RunContext, args: dict, api_client: ApiClient) -> dict:
+    core_v1 = client.CoreV1Api(api_client)
+    services = core_v1.list_namespaced_service(namespace=context.namespace)
+    result = []
+    for svc in services.items:
+        result.append({
+            "name": svc.metadata.name,
+            "type": svc.spec.type,
+            "selector": svc.spec.selector or {},
+            "ports": [
+                {"port": p.port, "target_port": str(p.target_port)}
+                for p in (svc.spec.ports or [])
+            ],
+        })
+    return {"services": result, "count": len(result)}
+
+
 async def k8s_list_events(context: RunContext, args: dict, api_client: ApiClient) -> dict:
     core_v1 = client.CoreV1Api(api_client)
     events = core_v1.list_namespaced_event(namespace=context.namespace)
-    # Sort by last timestamp descending, take most recent MAX_EVENTS
     items = sorted(
         events.items,
         key=lambda e: (e.last_timestamp or e.event_time or ""),
@@ -159,8 +183,10 @@ def _safe_probe(probe) -> dict | None:
             "port": probe.http_get.port,
             "scheme": probe.http_get.scheme,
         }
-    if probe.exec:
-        result["exec"] = {"command": probe.exec.command}
+    # The Python client exposes `exec` as `_exec`.
+    exec_action = getattr(probe, "_exec", None)
+    if exec_action:
+        result["exec"] = {"command": exec_action.command}
     if probe.tcp_socket:
         result["tcp_socket"] = {"port": probe.tcp_socket.port}
     result["initial_delay_seconds"] = probe.initial_delay_seconds

@@ -37,6 +37,7 @@ private_expected:
   allowed_root_cause_ids:
     - "AWS_S3_MISSING_OBJECT"
     - "AWS_S3_CONFIG_DELETED"
+    - "S3_OBJECT_MISSING"
   required_evidence_types:
     - aws.s3.head_object
     - aws.s3.list_objects

@@ -18,6 +18,7 @@ from anthropic import AsyncAnthropic
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', '..', '..'))
 from app.investigator.prompt import INVESTIGATOR_SYSTEM_PROMPT, SUBMIT_DIAGNOSIS_DESCRIPTION
+from app.investigator.tool_names import decode_tool_name, encode_tool_name
 from contracts.types import (
     ApprovedRemediation,
     Diagnosis,
@@ -66,7 +67,18 @@ class AnthropicProviderAdapter:
         anthropic_tools = _build_anthropic_tools(tools)
         tool_call_records: list[ToolCallRecord] = []
         tool_calls_used = 0
-        messages: list[dict[str, Any]] = []
+        messages: list[dict[str, Any]] = [
+            {
+                "role": "user",
+                "content": (
+                    f"Investigate this incident.\n\n"
+                    f"Title: {incident.title}\n\n"
+                    f"Objective: {incident.objective}\n\n"
+                    f"Use the available tools to gather evidence, then call "
+                    f"submit_diagnosis with your conclusion."
+                ),
+            }
+        ]
         diagnosis: Diagnosis | None = None
 
         system_prompt = INVESTIGATOR_SYSTEM_PROMPT.format(
@@ -115,7 +127,8 @@ class AnthropicProviderAdapter:
                 if block.type != "tool_use":
                     continue
 
-                if block.name == SUBMIT_DIAGNOSIS_TOOL_NAME:
+                fn_name = decode_tool_name(block.name, [t.name for t in tools])
+                if fn_name == SUBMIT_DIAGNOSIS_TOOL_NAME:
                     diagnosis = _parse_diagnosis(block.input)
                     tool_results.append({
                         "type": "tool_result",
@@ -131,7 +144,7 @@ class AnthropicProviderAdapter:
                 error_msg: str | None = None
 
                 try:
-                    evidence = await tool_gateway.call(context, block.name, block.input)
+                    evidence = await tool_gateway.call(context, fn_name, block.input)
                     tool_result_content = json.dumps({
                         **evidence.payload,
                         "_evidence_id": evidence.evidence_id,
@@ -146,7 +159,7 @@ class AnthropicProviderAdapter:
                 )
                 tool_call_records.append(ToolCallRecord(
                     sequence=len(tool_call_records) + 1,
-                    tool_name=block.name,
+                    tool_name=fn_name,
                     arguments=dict(block.input),
                     evidence_id=evidence.evidence_id if evidence else None,
                     error=error_msg,
@@ -189,7 +202,7 @@ def _build_anthropic_tools(tools: list[ToolDefinition]) -> list[dict]:
     anthropic_tools = []
     for t in tools:
         anthropic_tools.append({
-            "name": t.name,
+            "name": encode_tool_name(t.name),
             "description": t.description,
             "input_schema": t.parameters_schema,
         })

@@ -41,7 +41,8 @@ KUBERNETES_TOOLS: list[ToolDefinition] = [
         description=(
             "Get the spec and status of a named Deployment. Returns replica counts, "
             "container images, readiness/liveness probe config, and available replicas. "
-            "Never returns Secret refs or values."
+            "Never returns Secret refs or values. Call k8s.list_pods FIRST to discover "
+            "the actual resource names in this namespace — do not guess names."
         ),
         parameters_schema={
             "type": "object",
@@ -55,7 +56,8 @@ KUBERNETES_TOOLS: list[ToolDefinition] = [
         name="k8s.get_service",
         description=(
             "Get the spec of a named Service. Returns selector labels, ports, "
-            "and a summary of endpoint readiness."
+            "and a summary of endpoint readiness. Call k8s.list_pods or k8s.list_events "
+            "FIRST to discover the actual resource names — do not guess names."
         ),
         parameters_schema={
             "type": "object",

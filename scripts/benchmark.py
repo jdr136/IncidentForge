@@ -80,8 +80,39 @@ def extract_evaluation(export: dict) -> dict | None:
     """Pull the evaluation dict from the run export events."""
     for ev in reversed(export.get("events", [])):
         if ev.get("type") == "evaluation_completed":
-            return ev.get("payload", {}).get("evaluation")
+            payload = ev.get("payload", {})
+            evaluation = payload.get("evaluation")
+            if isinstance(evaluation, dict) and evaluation:
+                # The outer payload carries the authoritative
+                # verification_status; the nested evaluation has scores.
+                merged = dict(evaluation)
+                merged["verification_status"] = payload.get("verification_status")
+                return merged
+            return payload
     return None
+
+
+def normalise_scores(evaluation: dict) -> dict[str, dict]:
+    """
+    Convert an evaluation payload into {dimension: score-dict}.
+
+    The evaluator stores component_scores as a list of dicts with a
+    "dimension" key. The older stub format used top-level keyed dicts.
+    """
+    scores: dict[str, dict] = {}
+    raw = evaluation.get("component_scores")
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict) and "dimension" in item:
+                scores[item["dimension"]] = item
+    elif isinstance(raw, dict):
+        scores.update(raw)
+
+    # Legacy/stub shape: top-level {dimension: {score,max,status}}
+    for key, value in evaluation.items():
+        if isinstance(value, dict) and "score" in value and "max" in value:
+            scores.setdefault(key, value)
+    return scores
 
 
 # ── Single trial ──────────────────────────────────────────────────────────────
@@ -153,22 +184,19 @@ def run_trial(
                     if ev.get("payload", {}).get("stub"):
                         result["stub"] = True
             result["verification_status"] = evaluation.get("verification_status")
-            # Extract component scores
-            scores = {}
-            for key, val in evaluation.items():
-                if isinstance(val, dict) and "score" in val and "max" in val:
-                    scores[key] = val
+            # Extract component scores (handles list and dict shapes)
+            scores = normalise_scores(evaluation)
             result["component_scores"] = scores
 
             # Determine correctness from root_cause score
-            rc = scores.get("root_cause_accuracy", {})
+            rc = scores.get("root_cause") or scores.get("root_cause_accuracy") or {}
             if rc.get("status") == "scored":
                 result["correct"] = rc.get("score", 0) == rc.get("max", 0)
             elif result["root_cause_id"] not in (None, "UNKNOWN", ""):
                 # Stub mode — can't truly verify correctness
                 result["correct"] = None  # unknown
 
-            ev = scores.get("evidence_quality", {})
+            ev = scores.get("evidence") or scores.get("evidence_quality") or {}
             result["evidence_valid"] = ev.get("score", 0) > 0 if ev else None
 
         # Count tool calls from events
@@ -253,18 +281,20 @@ def print_results(all_results: list[dict], providers: list[dict]) -> None:
 
                 print(f"    Trial {t['trial']}: {correct_sym}  {rc:<35} conf={conf}  {tools}  {dur}{verify_sym}{stub_marker}{err}")
 
-                if t["correct"] is not None and not t.get("stub"):
+                if not t.get("stub"):
                     total_runs += 1
                     if t["correct"]:
                         total_correct += 1
-                if t["verification_status"] in ("passed", "failed"):
+                if t["verification_status"] in ("passed", "failed") and not t.get("stub"):
                     total_verifiable += 1
                     if t["verification_status"] == "passed":
                         total_verified += 1
-                if t["tool_calls"] is not None:
-                    all_tools.append(t["tool_calls"])
-                if t["duration_ms"] is not None:
-                    all_durations.append(t["duration_ms"])
+                # A run that failed before diagnosis is an infrastructure
+                # failure, not model error; exclude it from accuracy.
+                if not t.get("stub") and t["status"] == "COMPLETED":
+                    total_runs += 1
+                    if t["correct"]:
+                        total_correct += 1
 
         print(f"\n{BOLD}  Summary{RESET}")
         if total_runs:

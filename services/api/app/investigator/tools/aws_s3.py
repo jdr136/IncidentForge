@@ -2,7 +2,6 @@
 AWS S3 tool implementations for the ToolGateway.
 
 Each function takes (context, args, s3_client) and returns a sanitised dict.
-Bucket names are validated against context.allowed_resources by the gateway.
 """
 from __future__ import annotations
 
@@ -11,8 +10,19 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 
+def _bucket(context, args: dict) -> str:
+    """Resolve the bucket argument, falling back to the run's allowed bucket."""
+    bucket = args.get("bucket")
+    if bucket:
+        return bucket
+    allowed = getattr(context, "allowed_buckets", []) or []
+    if len(allowed) == 1:
+        return allowed[0]
+    raise ValueError("bucket is required")
+
+
 async def aws_s3_head_object(context, args: dict, s3_client) -> dict[str, Any]:
-    bucket, key = args["bucket"], args["key"]
+    bucket, key = _bucket(context, args), args["key"]
     try:
         resp = s3_client.head_object(Bucket=bucket, Key=key)
         return {
@@ -29,7 +39,7 @@ async def aws_s3_head_object(context, args: dict, s3_client) -> dict[str, Any]:
 
 
 async def aws_s3_list_objects(context, args: dict, s3_client) -> dict[str, Any]:
-    bucket = args["bucket"]
+    bucket = _bucket(context, args)
     prefix = args.get("prefix", "")
     try:
         resp = s3_client.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=50)
@@ -40,7 +50,7 @@ async def aws_s3_list_objects(context, args: dict, s3_client) -> dict[str, Any]:
 
 
 async def aws_s3_head_bucket(context, args: dict, s3_client) -> dict[str, Any]:
-    bucket = args["bucket"]
+    bucket = _bucket(context, args)
     try:
         s3_client.head_bucket(Bucket=bucket)
         return {"bucket": bucket, "exists": True, "accessible": True}

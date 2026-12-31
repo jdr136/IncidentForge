@@ -18,6 +18,7 @@ from openai.types.chat import ChatCompletionMessageParam
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', '..', '..'))
 from app.investigator.prompt import INVESTIGATOR_SYSTEM_PROMPT, SUBMIT_DIAGNOSIS_DESCRIPTION
+from app.investigator.tool_names import decode_tool_name, encode_tool_name
 from contracts.types import (
     ApprovedRemediation,
     Diagnosis,
@@ -112,7 +113,9 @@ class OpenAIProviderAdapter:
             tool_response_messages: list[ChatCompletionMessageParam] = []
 
             for tc in msg.tool_calls:
-                fn_name = tc.function.name
+                fn_name = decode_tool_name(
+                    tc.function.name, [t.name for t in tools]
+                )
                 try:
                     fn_args = json.loads(tc.function.arguments)
                 except json.JSONDecodeError:
@@ -201,7 +204,7 @@ def _build_openai_tools(tools: list[ToolDefinition], max_calls: int) -> list[dic
         openai_tools.append({
             "type": "function",
             "function": {
-                "name": t.name,
+                "name": encode_tool_name(t.name),
                 "description": t.description,
                 "parameters": t.parameters_schema,
             },
@@ -254,7 +257,7 @@ def _build_openai_tools(tools: list[ToolDefinition], max_calls: int) -> list[dic
                         "description": "Proposed fix (omit if no safe fix is known).",
                         "properties": {
                             "action_type": {"type": "string",
-                                            "description": "e.g. k8s.set_readiness_path"},
+                                            "description": "Typed action from the catalogue in the system prompt"},
                             "target_ref": {"type": "string"},
                             "parameters": {"type": "object"},
                         },

@@ -20,8 +20,10 @@ from app.investigator.tools.kubernetes import (
     k8s_get_service,
     k8s_list_events,
     k8s_list_pods,
+    k8s_list_services,
 )
 from app.investigator.tools.registry import KUBERNETES_TOOLS, TOOLS_BY_NAME
+from app.labs.kubernetes.clients import as_client_factory
 from app.persistence.evidence_repository import EvidenceRepository
 from contracts.types import EvidenceItem, RunContext, ToolDefinition
 
@@ -35,6 +37,7 @@ _K8S_HANDLERS = {
     "k8s.list_pods": k8s_list_pods,
     "k8s.get_deployment": k8s_get_deployment,
     "k8s.get_service": k8s_get_service,
+    "k8s.list_services": k8s_list_services,
     "k8s.list_events": k8s_list_events,
     "k8s.get_pod_logs": k8s_get_pod_logs,
 }
@@ -78,7 +81,7 @@ class KubernetesToolGateway:
     """
 
     def __init__(self, api_client=None) -> None:
-        self._api_client = api_client
+        self._client_factory = as_client_factory(api_client)
         self._evidence_repo = EvidenceRepository()
 
     async def call(
@@ -96,7 +99,7 @@ class KubernetesToolGateway:
 
         # 3. Execute the tool
         handler = _K8S_HANDLERS[tool_name]
-        payload = await handler(context, arguments, self._api_client)
+        payload = await handler(context, arguments, self._client_factory())
 
         # 4. Truncate if payload exceeds the size cap
         truncated = False

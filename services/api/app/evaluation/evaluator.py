@@ -87,7 +87,7 @@ class DeterministicEvaluator:
             scores.append(ComponentScore(
                 dimension="root_cause", score=0, max=WEIGHT_ROOT_CAUSE,
                 status=ComponentScoreStatus.SCORED,
-                reason=f"Incorrect: '{rc_id}' not in {expected.allowed_root_cause_ids}",
+                reason="root_cause_id does not match the expected answer",
             ))
             validation_errors.append(f"Unknown root_cause_id: '{rc_id}'")
 
@@ -139,7 +139,7 @@ class DeterministicEvaluator:
 
             if not action_ok:
                 validation_errors.append(
-                    f"action_type '{rem.action_type}' not in allowed_remediations"
+                    "Proposed remediation action is not authorised for this scenario"
                 )
 
             scores.append(ComponentScore(

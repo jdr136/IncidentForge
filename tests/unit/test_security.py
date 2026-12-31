@@ -296,7 +296,10 @@ class TestWrongRemediationRejected:
         result = await evaluator.score_diagnosis('run_test', 'k8s-readiness-path', 1, diagnosis)
         rem_score = next(s for s in result.component_scores if s.dimension == 'remediation')
         assert rem_score.score <= 15  # action_score=0 (10 pts lost)
-        assert any('k8s.delete_namespace' in e for e in result.validation_errors)
+        # Validation errors must not disclose scenario answer keys or
+        # allowed remediation lists.
+        assert any('not authorised' in e for e in result.validation_errors)
+        assert all('k8s.delete_namespace' not in e for e in result.validation_errors)
 
     async def test_correct_action_type_accepted(self, evaluator):
         diagnosis = Diagnosis(

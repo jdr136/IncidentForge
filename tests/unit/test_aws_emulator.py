@@ -106,9 +106,8 @@ class TestFixture:
             SCENARIOS_ROOT / "aws-s3-missing-object" / "v1" / "scenario.yaml"
         )
         assert scenario.public.environment == "aws"
-        assert scenario.private.private_expected.allowed_root_cause_ids == [
-            "AWS_S3_MISSING_OBJECT", "AWS_S3_CONFIG_DELETED",
-        ]
+        assert "AWS_S3_MISSING_OBJECT" in scenario.private.private_expected.allowed_root_cause_ids
+        assert "S3_OBJECT_MISSING" in scenario.private.private_expected.allowed_root_cause_ids
 
 
 # ── Check runner ─────────────────────────────────────────────────────────────

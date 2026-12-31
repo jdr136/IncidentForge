@@ -37,6 +37,20 @@ class AWSEmulatorAdapter:
         self._check_runner = S3CheckRunner(s3_client, scenarios_root)
         self._action_dispatcher = S3ActionDispatcher(s3_client, scenarios_root)
         self._bucket_name: str | None = None
+        self.allowed_buckets: list[str] = []
+        self._refresh_allowed_buckets()
+
+    def _refresh_allowed_buckets(self) -> None:
+        """Collect buckets from AWS scenario fixtures for the tool allowlist."""
+        buckets: set[str] = set()
+        for fixture in self._scenarios_root.glob("*/v*/fixtures/s3-config-healthy.yaml"):
+            try:
+                data = yaml.safe_load(fixture.read_text())
+            except Exception:
+                continue
+            if isinstance(data, dict) and data.get("bucket"):
+                buckets.add(str(data["bucket"]))
+        self.allowed_buckets = sorted(buckets)
 
     async def prepare(self, context: RunContext) -> CheckResult:
         """Create bucket, put fixture object, verify baseline."""
@@ -85,7 +99,7 @@ class AWSEmulatorAdapter:
         if action.action_type not in allowed:
             return CheckResult.fail(
                 "POLICY_DENIED",
-                f"Action '{action.action_type}' not in allowed_remediations: {allowed}",
+                "Requested action type is not authorised for this scenario",
             )
         return await self._action_dispatcher.dispatch(
             action.action_type, action.target_ref, context, action.parameters

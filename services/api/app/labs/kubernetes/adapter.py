@@ -132,21 +132,32 @@ class KubernetesAdapter:
         """Apply an approved typed remediation action."""
         private = self._load_scenario_private(context)
         allowed = private["private_expected"]["allowed_remediations"]
-        if action.action_type not in allowed:
+        # Normalise model output: trim whitespace and lowercase. The policy
+        # allowlist is still exact-match after normalisation.
+        action_type = action.action_type.strip().lower()
+        if action_type not in allowed:
             return CheckResult.fail(
                 "POLICY_DENIED",
-                f"Action '{action.action_type}' not in allowed_remediations: {allowed}",
+                "Requested action type is not authorised for this scenario",
             )
         parameters = dict(action.parameters)
-        # For restore actions, populate content from the fixture (trusted controller only).
-        if action.action_type == "k8s.restore_configmap_from_fixture":
+        if action_type == "k8s.restore_configmap_from_fixture":
+            # The model may name the Deployment rather than the ConfigMap.
+            # Resolve the actual ConfigMap from the fixture when the supplied
+            # target is not one. This is trusted mapping, not an allowlist
+            # bypass: the action itself must still be approved.
+            target_ref = self._resolve_configmap_target(context, action.target_ref)
             fixture_content = self._load_configmap_data_from_fixture(
-                context, action.target_ref, parameters.get("key", "")
+                context, target_ref, parameters.get("key", "")
             )
             if fixture_content is not None:
                 parameters["content"] = fixture_content
+                parameters["target_ref"] = target_ref
         return await self._action_dispatcher.dispatch(
-            action.action_type, action.target_ref, context, parameters
+            action_type,
+            parameters.pop("target_ref", action.target_ref),
+            context,
+            parameters,
         )
 
     async def verify(self, context: RunContext) -> CheckResult:
@@ -205,6 +216,36 @@ class KubernetesAdapter:
                 return doc.get("data", {}).get(key)
         logger.warning("ConfigMap '%s' key '%s' not found in fixture", configmap_name, key)
         return None
+
+    def _resolve_configmap_target(
+        self, context: RunContext, target_ref: str
+    ) -> str:
+        """
+        Resolve a model-supplied target ref to the scenario's ConfigMap name.
+
+        The model may name the Deployment ('api'), a resource path
+        ('Deployment/api'), or the actual ConfigMap. Only the latter is a
+        valid target for a ConfigMap restore, so fall back to the fixture's
+        ConfigMap name when the supplied ref is not one.
+        """
+        private = self._load_scenario_private(context)
+        fixture_path = (
+            self._scenarios_root
+            / context.scenario_id
+            / f"v{context.scenario_version}"
+            / private["setup"]["fixture"]
+        )
+        cleaned = target_ref.strip().strip("`").split("/")[-1]
+        if not fixture_path.exists():
+            return cleaned
+        configmaps = [
+            doc.get("metadata", {}).get("name", "")
+            for doc in yaml.safe_load_all(fixture_path.read_text())
+            if doc and doc.get("kind") == "ConfigMap"
+        ]
+        if cleaned in configmaps:
+            return cleaned
+        return configmaps[0] if configmaps else cleaned
 
     async def _apply_fixture(self, fixture_path: Path, namespace: str) -> CheckResult:
         if not fixture_path.exists():

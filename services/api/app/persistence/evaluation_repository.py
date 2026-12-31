@@ -51,5 +51,6 @@ class EvaluationRepository:
             component_scores=scores,
             verification_status=row.get("verification_status"),
             completed_at=datetime.fromisoformat(row["completed_at"]) if row.get("completed_at") else None,
-            diagnosis_valid=True,
+            diagnosis_valid=bool(row.get("diagnosis_valid", 1)),
+            validation_errors=json.loads(row.get("validation_errors_json") or "[]"),
         )

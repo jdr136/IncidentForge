@@ -105,9 +105,10 @@ class TestBuildAnthropicTools:
         assert "summary" in required
 
     def test_regular_tool_included(self):
+        from app.investigator.tool_names import encode_tool_name
         tools = _build_anthropic_tools([make_tool()])
         names = [t["name"] for t in tools]
-        assert "k8s.list_pods" in names
+        assert encode_tool_name("k8s.list_pods") in names
 
 
 # ── Diagnosis parsing tests ───────────────────────────────────────────────────

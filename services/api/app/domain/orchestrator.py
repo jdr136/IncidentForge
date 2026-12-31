@@ -147,13 +147,15 @@ async def _run_lifecycle(
 
     run = await run_repo.get(run_id)
     scenario_version = run.scenario_version if run else 1
-
     context = RunContext.for_run(
         run_id=run_id,
         scenario_id=scenario_id,
         scenario_version=scenario_version,
-        allowed_resources=["api"],
-        allowed_buckets=[],
+        # Empty allowed_resources = namespace-scoped read-only access.
+        # Namespace isolation is the boundary; pod names are dynamic so a
+        # static "api" allowlist would block legitimate investigation.
+        allowed_resources=[],
+        allowed_buckets=list(getattr(scenario_adapter, "allowed_buckets", []) or []),
     )
 
     async def advance(status: RunStatus, event_type: RunEventType, message: str, payload: dict | None = None):
@@ -184,7 +186,7 @@ async def _real_lifecycle(
     # ── PREPARING ───────────────────────────────────────────────────────────
     await advance(RunStatus.PREPARING, RunEventType.STAGE_CHANGED, "Preparing lab environment")
     prepare_result = await asyncio.wait_for(
-        scenario_adapter.prepare(context), timeout=90
+        scenario_adapter.prepare(context), timeout=120
     )
     if not prepare_result.success:
         await run_repo.update_status(run_id, RunStatus.FAILED, error_code="PREPARE_FAILED")
@@ -226,10 +228,20 @@ async def _real_lifecycle(
     registry = ScenarioRegistry.load(_SCENARIOS_ROOT)
     public_meta = registry.get_public(context.scenario_id, context.scenario_version)
 
+    # Include the public incident summary AND the objective. The model needs
+    # the symptom description, not just the instruction.
+    objective = public_meta.target
+    if public_meta.environment == "aws" and context.allowed_buckets:
+        objective += (
+            "\n\nThe S3 bucket you should inspect is: "
+            + ", ".join(context.allowed_buckets)
+            + ". Use the object key referenced by the incident."
+        )
+
     incident = IncidentSummary(
         scenario_id=context.scenario_id,
         title=public_meta.title,
-        objective=public_meta.target,
+        objective=f"{public_meta.summary}\n\n{objective}",
         environment=public_meta.environment,
     )
 
@@ -363,14 +375,38 @@ async def _real_verification(
     scenario_adapter: Any,
     diagnosis_dict: dict,
 ) -> None:
+    """
+    Apply the proposed remediation and verify postconditions.
+
+    Every outcome payload includes the saved evaluation scores so callers
+    can report root-cause accuracy independently of whether a fix was
+    proposed or verified.
+    """
+    from app.persistence.evaluation_repository import EvaluationRepository
     from contracts.types import ApprovedRemediation
+
+    eval_repo = EvaluationRepository()
+    existing_eval = await eval_repo.get(run_id)
+    eval_payload = existing_eval.model_dump(mode="json") if existing_eval else {}
+
+    async def finish(status: str, message: str, extra: dict | None = None) -> None:
+        payload = {"verification_status": status, "evaluation": eval_payload}
+        if extra:
+            payload.update(extra)
+        # Publish before marking the run terminal so polling clients can read
+        # the scores from the export.
+        await _publish(
+            run_id, event_repo, RunEventType.EVALUATION_COMPLETED,
+            RunStatus.COMPLETED, message, payload,
+        )
+        await run_repo.update_status(run_id, RunStatus.COMPLETED)
+
     remediation_data = diagnosis_dict.get("remediation")
     if not remediation_data:
-        await run_repo.update_status(run_id, RunStatus.COMPLETED)
-        await _publish(run_id, event_repo, RunEventType.EVALUATION_COMPLETED,
-                       RunStatus.COMPLETED,
-                       "No remediation proposed — diagnostic evaluation only",
-                       {"verification_status": "not_evaluated"})
+        await finish(
+            "not_evaluated",
+            "No remediation proposed — diagnostic evaluation only",
+        )
         return
 
     remediation = ApprovedRemediation(
@@ -379,47 +415,40 @@ async def _real_verification(
         parameters=remediation_data.get("parameters", {}),
     )
 
-    # We need a RunContext — rebuild from run record
+    # Rebuild the run context. The orchestrator created the same context for
+    # investigation, so resource/bucket allowlists match.
     run = await run_repo.get(run_id)
     context = RunContext.for_run(
         run_id=run_id,
         scenario_id=run.scenario_id,
         scenario_version=run.scenario_version,
-        allowed_resources=["api"],
+        allowed_resources=[],
+        allowed_buckets=list(getattr(scenario_adapter, "allowed_buckets", []) or []),
     )
 
-    # Apply remediation
     fix_result = await asyncio.wait_for(
         scenario_adapter.apply_remediation(context, remediation), timeout=30
     )
     if not fix_result.success:
-        await run_repo.update_status(run_id, RunStatus.COMPLETED)
-        await _publish(run_id, event_repo, RunEventType.EVALUATION_COMPLETED,
-                       RunStatus.COMPLETED,
-                       f"Remediation failed: {fix_result.message}",
-                       {"verification_status": "failed", "reason": fix_result.message})
+        await finish(
+            "failed",
+            f"Remediation failed: {fix_result.message}",
+            {"reason": fix_result.message},
+        )
         return
 
-    # Verify postconditions
-    verify_result = await asyncio.wait_for(
-        scenario_adapter.verify(context), timeout=90
-    )
+    verify_result = await scenario_adapter.verify(context)
     status = "passed" if verify_result.success else "failed"
 
-    # Update verification status on existing evaluation
-    from app.persistence.evaluation_repository import EvaluationRepository
-    eval_repo = EvaluationRepository()
-    existing_eval = await eval_repo.get(run_id)
     if existing_eval:
         from app.evaluation.evaluator import DeterministicEvaluator
-        updated = DeterministicEvaluator().update_verification_status(existing_eval, verify_result.success)
+        updated = DeterministicEvaluator().update_verification_status(
+            existing_eval, verify_result.success
+        )
         await eval_repo.save(updated)
+        eval_payload = updated.model_dump(mode="json")
 
-    await run_repo.update_status(run_id, RunStatus.COMPLETED)
-    await _publish(run_id, event_repo, RunEventType.EVALUATION_COMPLETED,
-                   RunStatus.COMPLETED,
-                   f"Verification {status}: {verify_result.message}",
-                   {"verification_status": status})
+    await finish(status, f"Verification {status}: {verify_result.message}")
 
 
 async def _stub_verification(
