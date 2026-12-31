@@ -160,15 +160,16 @@ passes). Results are printed as a table and saved to
 
 gpt-4o, 3 trials per scenario, temperature 0, 2026-12-31. All runs against
 real local infrastructure (kind + AWS Emulator). Raw data:
-`data/benchmark_20261231T203343.json`.
+`data/benchmark_20261231T220827.json` (two earlier runs: 9/12 and 6/12
+root-cause accuracy — model variability between runs is expected).
 
 | Scenario | Root cause | Verified fix |
 |---|---|---|
 | `aws-s3-missing-object` | 3/3 (100%) | 3/3 (100%) |
-| `k8s-crashloop-configmap` | 3/3 (100%) | 3/3 (100%) |
+| `k8s-crashloop-configmap` | 2/3 (67%) | 2/2 (100%) |
 | `k8s-service-selector` | 2/3 (67%) | 2/2 (100%) |
 | `k8s-readiness-path` | 1/3 (33%) | 1/1 (100%) |
-| **Overall** | **9/12 (75%)** | **9/9 (100%)** |
+| **Overall** | **8/12 (67%)** | **8/8 (100%)** |
 
 The headline result: **every fix the model proposed and the typed policy
 allowed actually worked when applied to real infrastructure**. The
