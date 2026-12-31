@@ -209,7 +209,7 @@ async def _real_lifecycle(
 
     # ── FAULT_CONFIRMED ──────────────────────────────────────────────────────
     confirm_result = await asyncio.wait_for(
-        scenario_adapter.confirm_fault(context), timeout=60
+        scenario_adapter.confirm_fault(context), timeout=150
     )
     if not confirm_result.success:
         await run_repo.update_status(run_id, RunStatus.INVALID_SCENARIO)
@@ -229,7 +229,7 @@ async def _real_lifecycle(
     incident = IncidentSummary(
         scenario_id=context.scenario_id,
         title=public_meta.title,
-        objective=public_meta.objective,
+        objective=public_meta.target,
         environment=public_meta.environment,
     )
 
