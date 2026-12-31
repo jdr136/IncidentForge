@@ -53,6 +53,17 @@ class KubernetesAdapter:
         # Lazy cleanup: delete any existing namespace for this scenario (not this run)
         await self._cleanup_stale_namespaces(core_v1, context)
 
+        # Delete and wait for any previous namespace for this run id. Kubernetes
+        # namespace deletion is asynchronous, so creating immediately would
+        # return 409 and reuse a terminating namespace.
+        try:
+            core_v1.read_namespace(context.namespace)
+            core_v1.delete_namespace(context.namespace)
+            await self._wait_namespace_deleted(core_v1, context.namespace)
+        except client.ApiException as exc:
+            if exc.status != 404:
+                raise
+
         # Create namespace
         ns = client.V1Namespace(
             metadata=client.V1ObjectMeta(
@@ -67,7 +78,10 @@ class KubernetesAdapter:
         try:
             core_v1.create_namespace(ns)
         except client.ApiException as exc:
-            if exc.status != 409:
+            if exc.status == 409:
+                await self._wait_namespace_deleted(core_v1, context.namespace)
+                core_v1.create_namespace(ns)
+            else:
                 raise
 
         # Apply fixture
@@ -106,7 +120,10 @@ class KubernetesAdapter:
         """Verify the injected fault produced the expected observable symptom."""
         private = self._load_scenario_private(context)
         checks = [CheckSpec(**c) for c in private["fault"]["manifestation_checks"]]
-        return await self._run_checks_with_timeout(checks, context, timeout=60)
+        # Fault propagation (pod readiness + endpoint controller) can take
+        # longer than a single check interval; allow time for the API to
+        # converge before declaring the scenario invalid.
+        return await self._run_checks_with_timeout(checks, context, timeout=120)
 
     async def apply_remediation(
         self, context: RunContext, action: ApprovedRemediation
