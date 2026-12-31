@@ -21,6 +21,7 @@ from kubernetes.client import ApiClient
 
 from app.labs.kubernetes.action_dispatcher import KubernetesActionDispatcher
 from app.labs.kubernetes.check_runner import KubernetesCheckRunner
+from app.labs.kubernetes.clients import as_client_factory
 from contracts.types import ApprovedRemediation, CheckResult, CheckSpec, RunContext
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ class KubernetesAdapter:
     """
 
     def __init__(self, controller_client: ApiClient, scenarios_root: Path) -> None:
-        self._controller = controller_client
+        self._client_factory = as_client_factory(controller_client)
         self._scenarios_root = scenarios_root
         self._check_runner = KubernetesCheckRunner(controller_client)
         self._action_dispatcher = KubernetesActionDispatcher(controller_client)
@@ -48,7 +49,7 @@ class KubernetesAdapter:
         3. Apply the scenario fixture.
         4. Wait for and verify the healthy baseline.
         """
-        core_v1 = client.CoreV1Api(self._controller)
+        core_v1 = client.CoreV1Api(self._client_factory())
 
         # Lazy cleanup: delete any existing namespace for this scenario (not this run)
         await self._cleanup_stale_namespaces(core_v1, context)
@@ -156,7 +157,7 @@ class KubernetesAdapter:
 
     async def cleanup(self, context: RunContext) -> None:
         """Delete the scenario namespace. Idempotent."""
-        core_v1 = client.CoreV1Api(self._controller)
+        core_v1 = client.CoreV1Api(self._client_factory())
         try:
             core_v1.delete_namespace(
                 name=context.namespace,
@@ -210,7 +211,7 @@ class KubernetesAdapter:
             return CheckResult.fail("FIXTURE_NOT_FOUND", f"Fixture not found: {fixture_path}")
         try:
             k8s_utils.create_from_yaml(
-                self._controller,
+                self._client_factory(),
                 str(fixture_path),
                 namespace=namespace,
             )

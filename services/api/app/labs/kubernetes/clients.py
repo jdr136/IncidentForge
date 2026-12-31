@@ -1,20 +1,20 @@
 """
 Kubernetes client factory.
 
-Provides two clients:
-  observer   — read-only ServiceAccount (get/list/watch on pods, deployments, services, events, pod/log)
-  controller — trusted ServiceAccount (create/patch/delete of scenario-owned resources)
-
-Credentials NEVER cross between clients. The observer client is used by the
-ToolGateway; the controller client is used by the ScenarioAdapter only.
+Each function returns a FRESH ApiClient. The Kubernetes client is explicitly
+not safe to share across concurrent calls, so long-lived adapters call these
+factories per operation instead of caching one client.
 """
 from __future__ import annotations
 
+import inspect
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from kubernetes import config
 from kubernetes.client import ApiClient
+from kubernetes.config import kube_config
 
 # clients.py lives at services/api/app/labs/kubernetes/clients.py
 # parents[5] = project root
@@ -29,6 +29,18 @@ def _resolve_path(raw_path: str) -> str:
     return str(path.resolve())
 
 
+def _configuration_from_file(path: str) -> kube_config.Configuration:
+    """Build a self-contained Configuration from a kubeconfig file."""
+    cfg = kube_config.Configuration()
+    loader = kube_config.KubeConfigLoader(
+        kube_config.KubeConfigMerger(path)
+        if hasattr(kube_config, "KubeConfigMerger")
+        else path
+    )
+    loader.load_and_set(cfg)
+    return cfg
+
+
 def _load_kubeconfig(env_var: str, context: str) -> ApiClient:
     raw = os.environ.get(env_var)
     if raw:
@@ -37,7 +49,8 @@ def _load_kubeconfig(env_var: str, context: str) -> ApiClient:
             config.load_kube_config(config_file=path)
             return ApiClient()
         raise FileNotFoundError(f"{env_var} points to a missing file: {path}")
-    # Fall back: try in-cluster, then default kubeconfig.
+
+    # Fall back: in-cluster first, then default kubeconfig.
     try:
         config.load_incluster_config()
         return ApiClient()
@@ -46,7 +59,6 @@ def _load_kubeconfig(env_var: str, context: str) -> ApiClient:
     try:
         config.load_kube_config(context=context)
     except config.ConfigException:
-        # kind create cluster already sets the current context.
         config.load_kube_config()
     return ApiClient()
 
@@ -57,3 +69,16 @@ def get_observer_client() -> ApiClient:
 
 def get_controller_client() -> ApiClient:
     return _load_kubeconfig("KUBECONFIG_CONTROLLER", "incidentforge-controller")
+
+
+def as_client_factory(client_or_factory) -> Callable[[], ApiClient]:
+    """
+    Normalise a client or client factory into a callable returning a client.
+
+    Production passes the get_*_client function so every operation gets a
+    fresh ApiClient (the Kubernetes client is not safe to share across
+    concurrent calls). Tests pass a mock object, which is returned unchanged.
+    """
+    if inspect.isfunction(client_or_factory) or inspect.ismethod(client_or_factory):
+        return client_or_factory
+    return lambda: client_or_factory

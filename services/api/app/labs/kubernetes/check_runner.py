@@ -12,11 +12,11 @@ import logging
 from kubernetes import client
 from kubernetes.client import ApiClient
 
+from app.labs.kubernetes.clients import as_client_factory
 from contracts.types import CheckResult, CheckSpec, RunContext
 
 logger = logging.getLogger(__name__)
 
-# Registry: check type string → async function
 _CHECK_REGISTRY: dict[str, object] = {}
 
 
@@ -31,7 +31,7 @@ class KubernetesCheckRunner:
     """Implements the CheckRunner protocol for Kubernetes checks."""
 
     def __init__(self, api_client: ApiClient) -> None:
-        self._api_client = api_client
+        self._client_factory = as_client_factory(api_client)
 
     async def run(self, check: CheckSpec, context: RunContext) -> CheckResult:
         fn = _CHECK_REGISTRY.get(check.type)
@@ -41,7 +41,7 @@ class KubernetesCheckRunner:
                 f"Unknown check type: {check.type}",
             )
         try:
-            return await fn(check, context, self._api_client)
+            return await fn(check, context, self._client_factory())
         except Exception as exc:
             logger.exception("Check %s failed with exception: %s", check.type, exc)
             return CheckResult.fail("CHECK_ERROR", f"Check {check.type} raised: {exc}")

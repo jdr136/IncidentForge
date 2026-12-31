@@ -11,6 +11,7 @@ import logging
 from kubernetes import client
 from kubernetes.client import ApiClient
 
+from app.labs.kubernetes.clients import as_client_factory
 from contracts.types import CheckResult, RunContext
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ class KubernetesActionDispatcher:
     """Dispatches typed fault injection and remediation actions."""
 
     def __init__(self, api_client: ApiClient) -> None:
-        self._api_client = api_client
+        self._client_factory = as_client_factory(api_client)
 
     async def dispatch(
         self, action: str, ref: str, context: RunContext, parameters: dict
@@ -38,7 +39,7 @@ class KubernetesActionDispatcher:
         if fn is None:
             return CheckResult.fail("UNKNOWN_ACTION", f"Unknown action: {action}")
         try:
-            return await fn(ref, context, parameters, self._api_client)
+            return await fn(ref, context, parameters, self._client_factory())
         except Exception as exc:
             logger.exception("Action %s failed: %s", action, exc)
             return CheckResult.fail("ACTION_ERROR", f"Action {action} raised: {exc}")
