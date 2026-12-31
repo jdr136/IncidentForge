@@ -1,4 +1,6 @@
 """Health check endpoints."""
+from __future__ import annotations
+
 from fastapi import APIRouter
 from pydantic import BaseModel
 
@@ -17,8 +19,28 @@ async def health() -> HealthResponse:
 
 @router.get("/api/v1/labs/health")
 async def labs_health() -> dict:
-    """Explicit per-lab degraded/unsupported status. Stubs for now."""
+    """Explicit per-lab readiness. Used by the benchmark preflight."""
+    from app.api.dependencies import (
+        get_adapters_for_scenario,
+        get_provider_registry,
+        get_scenario_registry,
+    )
+
+    providers = get_provider_registry()
+    registry = get_scenario_registry()
+    labs: dict[str, dict] = {}
+
+    for scenario in registry.list_public():
+        adapter, gateway = get_adapters_for_scenario(
+            scenario.id, scenario.version, registry
+        )
+        ready = adapter is not None and gateway is not None
+        labs[scenario.environment] = {
+            "status": "ready" if ready else "unavailable",
+            "real_mode": ready and bool(providers),
+        }
+
     return {
-        "kubernetes": {"status": "unknown", "message": "not yet initialised"},
-        "aws_emulator": {"status": "unknown", "message": "not yet initialised"},
+        "providers_configured": bool(providers),
+        "labs": labs,
     }

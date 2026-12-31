@@ -109,6 +109,7 @@ def run_trial(
         "verification_status": None,
         "root_cause_id": None,
         "component_scores": {},
+        "stub": False,
         "error": None,
     }
 
@@ -144,6 +145,13 @@ def run_trial(
             result["confidence"] = diagnosis.get("confidence")
 
         if evaluation:
+            # Detect stub mode: the stub marks both diagnosis and evaluation.
+            if evaluation.get("stub"):
+                result["stub"] = True
+            for ev in export.get("events", []):
+                if ev.get("type") == "diagnosis_completed":
+                    if ev.get("payload", {}).get("stub"):
+                        result["stub"] = True
             result["verification_status"] = evaluation.get("verification_status")
             # Extract component scores
             scores = {}
@@ -241,10 +249,11 @@ def print_results(all_results: list[dict], providers: list[dict]) -> None:
                 tools = f"{t['tool_calls']} tools" if t["tool_calls"] is not None else ""
                 dur = f"{t['duration_ms']/1000:.1f}s" if t["duration_ms"] else ""
                 err = f"  {RED}ERROR: {t['error'][:50]}{RESET}" if t.get("error") else ""
+                stub_marker = f"  {YELLOW}[STUB]{RESET}" if t.get("stub") else ""
 
-                print(f"    Trial {t['trial']}: {correct_sym}  {rc:<35} conf={conf}  {tools}  {dur}{verify_sym}{err}")
+                print(f"    Trial {t['trial']}: {correct_sym}  {rc:<35} conf={conf}  {tools}  {dur}{verify_sym}{stub_marker}{err}")
 
-                if t["correct"] is not None:
+                if t["correct"] is not None and not t.get("stub"):
                     total_runs += 1
                     if t["correct"]:
                         total_correct += 1
@@ -370,6 +379,13 @@ def main() -> None:
 
     # Print full report
     print_results(all_results, providers)
+
+    # Warn loudly if any run was STUB
+    stub_count = sum(1 for r in all_results if r.get("stub"))
+    if stub_count:
+        print(f"\033[33m\033[1mWARNING: {stub_count}/{len(all_results)} runs were STUB mode.\033[0m")
+        print("\033[33m  Results above do NOT reflect real model capability.\033[0m")
+        print("\033[33m  Run 'make bootstrap', set kubeconfigs in .env, then restart dev-api.\033[0m\n")
 
     # Save JSON
     output_path = args.output

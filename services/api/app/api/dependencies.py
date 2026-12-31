@@ -126,3 +126,25 @@ def get_aws_emulator_adapter():
     except Exception as exc:
         logger.warning("AWSEmulatorAdapter unavailable: %s", exc)
         return None
+
+
+@lru_cache(maxsize=1)
+def get_aws_tool_gateway():
+    """Return the AWSToolGateway singleton, or None if safety checks fail."""
+    try:
+        from app.investigator.aws_gateway import AWSToolGateway
+        from app.labs.aws_emulator.client import get_s3_client
+        gateway = AWSToolGateway(s3_client=get_s3_client())
+        logger.info("AWSToolGateway initialised")
+        return gateway
+    except Exception as exc:
+        logger.warning("AWSToolGateway unavailable: %s", exc)
+        return None
+
+
+def get_adapters_for_scenario(scenario_id: str, scenario_version: int, registry):
+    """Return (scenario_adapter, tool_gateway) for the scenario's environment."""
+    meta = registry.get_public(scenario_id, scenario_version)
+    if getattr(meta, "environment", "kubernetes") == "aws":
+        return get_aws_emulator_adapter(), get_aws_tool_gateway()
+    return get_kubernetes_adapter(), get_tool_gateway()

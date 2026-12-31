@@ -15,10 +15,9 @@ from ulid import ULID
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "..", ".."))
 from app.api.dependencies import (
-    get_kubernetes_adapter,
+    get_adapters_for_scenario,
     get_provider_for_run,
     get_scenario_registry,
-    get_tool_gateway,
 )
 from app.domain.event_bus import event_bus
 from app.domain.orchestrator import run_scenario, run_verification
@@ -122,12 +121,17 @@ async def start_run(
         ))
         await event_bus.publish(created_event)
 
+    # Select environment adapter + tool gateway for this scenario
+    scenario_adapter, tool_gateway = get_adapters_for_scenario(
+        request.scenario_id, request.scenario_version, registry
+    )
+
     # Start background orchestration task (non-blocking)
     asyncio.create_task(
         run_scenario(
             run_id, request.scenario_id, run_repo, event_repo,
-            scenario_adapter=get_kubernetes_adapter(),
-            tool_gateway=get_tool_gateway(),
+            scenario_adapter=scenario_adapter,
+            tool_gateway=tool_gateway,
             provider_adapter=get_provider_for_run(request.provider),
         ),
         name=f"orchestrate-{run_id}",
@@ -216,10 +220,17 @@ async def verify_run(run_id: str) -> dict:
         if ev.type.value == "diagnosis_completed" and ev.payload.get("diagnosis"):
             diagnosis_dict = ev.payload["diagnosis"]
             break
+    # Use the same environment adapter as the original run
+    run_record = await run_repo.get(run_id)
+    scenario_adapter, _ = get_adapters_for_scenario(
+        run_record.scenario_id,
+        run_record.scenario_version,
+        get_scenario_registry(),
+    )
     asyncio.create_task(
         run_verification(
             run_id, run_repo, event_repo,
-            scenario_adapter=get_kubernetes_adapter(),
+            scenario_adapter=scenario_adapter,
             diagnosis_dict=diagnosis_dict,
         ),
         name=f"verify-{run_id}",

@@ -48,8 +48,10 @@ doctor: ## Check all prerequisites (docker, kubectl, kind, python, node, ports)
 
 # ── Bootstrap ────────────────────────────────────────────────────────────────
 .PHONY: bootstrap
-bootstrap: install-python install-node kind-create kind-rbac ## Install all deps, create kind cluster, apply RBAC
-	@printf "$(GREEN)$(BOLD)Bootstrap complete.$(RESET) Run: make dev-api  /  make dev-web\n"
+bootstrap: install-python install-node kind-create kind-rbac kind-kubeconfig ## Install deps, create cluster, apply RBAC, generate kubeconfigs
+	@printf "$(GREEN)$(BOLD)Bootstrap complete.$(RESET)\n"
+	@printf "Next: add KUBECONFIG_OBSERVER and KUBECONFIG_CONTROLLER to .env\n"
+	@printf "Then: $(CYAN)make dev-api$(RESET)  /  $(CYAN)make dev-web$(RESET)\n"
 
 .PHONY: install-python
 install-python: ## Install Python dependencies via uv
@@ -79,6 +81,11 @@ kind-rbac: ## Apply RBAC roles to the kind cluster
 	@printf "$(BOLD)Applying RBAC…$(RESET)\n"
 	kubectl --context kind-incidentforge apply -f infra/kind/rbac.yaml
 	@printf "$(GREEN)✓$(RESET) RBAC applied\n"
+
+.PHONY: kind-kubeconfig
+kind-kubeconfig: ## Generate observer/controller kubeconfig files into ~/.kube
+	@printf "$(BOLD)Generating kubeconfig files…$(RESET)\n"
+	bash scripts/kind_kubeconfig.sh
 
 # ── Development servers ──────────────────────────────────────────────────────
 .PHONY: dev-api

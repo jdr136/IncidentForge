@@ -18,6 +18,8 @@ from kubernetes.client import ApiClient
 
 def _load_kubeconfig(env_var: str, context: str) -> ApiClient:
     path = os.environ.get(env_var)
+    if path:
+        path = os.path.expanduser(path)  # expand ~ from .env
     if path and os.path.exists(path):
         cfg = client.Configuration()
         config.load_kube_config(config_file=path, client_configuration=cfg)
@@ -30,7 +32,12 @@ def _load_kubeconfig(env_var: str, context: str) -> ApiClient:
     except config.ConfigException:
         pass
     cfg = client.Configuration()
-    config.load_kube_config(context=context, client_configuration=cfg)
+    try:
+        config.load_kube_config(context=context, client_configuration=cfg)
+    except config.ConfigException:
+        # Fallback: use the current context of the default kubeconfig.
+        # kind create cluster already sets the current context.
+        config.load_kube_config(client_configuration=cfg)
     return ApiClient(configuration=cfg)
 
 

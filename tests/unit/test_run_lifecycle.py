@@ -434,7 +434,16 @@ class _MockRegistry:
 
     def get_public(self, scenario_id: str, version: int):  # noqa: ANN001
         if scenario_id == "test-scenario" and version == 1:
-            return object()  # just needs to not raise
+            from app.scenarios.models import ScenarioPublicMeta
+            return ScenarioPublicMeta(
+                id="test-scenario",
+                version=1,
+                title="Test scenario",
+                environment="kubernetes",
+                difficulty="beginner",
+                summary="Test summary",
+                target="Test target",
+            )
         from app.scenarios.registry import ScenarioNotFound
         raise ScenarioNotFound(scenario_id, version)
 
