@@ -77,14 +77,20 @@ export default function ComparePage() {
           setLeftModel(saved.leftModel || first?.models[0] || '');
           setRightProvider(saved.rightProvider || second?.provider_id || '');
           setRightModel(saved.rightModel || second?.models[0] || '');
-          setPhase(saved.phase);
-          rightStarted.current = Boolean(saved.rightRunId) || saved.phase === 'right' || saved.phase === 'done';
-          if (saved.leftRunId) {
-            setLeftRun({ run_id: saved.leftRunId } as RunResponse);
+          // Validate restored phase against run IDs so a stale state never
+          // leaves a panel incorrectly queued/waiting.
+          const restoredLeft = saved.leftRunId ? ({ run_id: saved.leftRunId } as RunResponse) : null;
+          const restoredRight = saved.rightRunId ? ({ run_id: saved.rightRunId } as RunResponse) : null;
+          setLeftRun(restoredLeft);
+          setRightRun(restoredRight);
+          let restoredPhase: Phase = 'idle';
+          if (restoredLeft && restoredRight) {
+            restoredPhase = saved.phase === 'done' ? 'done' : 'right';
+          } else if (restoredLeft) {
+            restoredPhase = 'left';
           }
-          if (saved.rightRunId) {
-            setRightRun({ run_id: saved.rightRunId } as RunResponse);
-          }
+          setPhase(restoredPhase);
+          rightStarted.current = Boolean(restoredRight) || restoredPhase === 'done';
         } else {
           if (s[0]) setScenarioId(s[0].id);
           if (first) {

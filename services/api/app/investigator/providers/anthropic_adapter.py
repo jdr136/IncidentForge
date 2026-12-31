@@ -106,7 +106,6 @@ class AnthropicProviderAdapter:
                 messages=messages,
                 tools=anthropic_tools,
                 tool_choice=tool_choice,
-                temperature=temperature,
             )
 
             # Append assistant turn to message history
@@ -186,7 +185,6 @@ class AnthropicProviderAdapter:
                 messages=messages,
                 tools=anthropic_tools,
                 tool_choice={"type": "tool", "name": SUBMIT_DIAGNOSIS_TOOL_NAME},
-                temperature=temperature,
             )
             for block in response.content:
                 if block.type == "tool_use" and block.name == SUBMIT_DIAGNOSIS_TOOL_NAME:
