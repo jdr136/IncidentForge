@@ -11,19 +11,33 @@ ToolGateway; the controller client is used by the ScenarioAdapter only.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from kubernetes import config
 from kubernetes.client import ApiClient
 
+# clients.py lives at services/api/app/labs/kubernetes/clients.py
+# parents[5] = project root
+_PROJECT_ROOT = Path(__file__).resolve().parents[5]
+
+
+def _resolve_path(raw_path: str) -> str:
+    """Expand ~ and resolve relative paths against the project root."""
+    path = Path(raw_path).expanduser()
+    if not path.is_absolute():
+        path = _PROJECT_ROOT / path
+    return str(path.resolve())
+
 
 def _load_kubeconfig(env_var: str, context: str) -> ApiClient:
-    path = os.environ.get(env_var)
-    if path:
-        path = os.path.expanduser(path)  # expand ~ from .env
-    if path and os.path.exists(path):
-        config.load_kube_config(config_file=path)
-        return ApiClient()
-    # Fall back: try in-cluster, then default kubeconfig with specific context
+    raw = os.environ.get(env_var)
+    if raw:
+        path = _resolve_path(raw)
+        if Path(path).exists():
+            config.load_kube_config(config_file=path)
+            return ApiClient()
+        raise FileNotFoundError(f"{env_var} points to a missing file: {path}")
+    # Fall back: try in-cluster, then default kubeconfig.
     try:
         config.load_incluster_config()
         return ApiClient()
@@ -32,7 +46,6 @@ def _load_kubeconfig(env_var: str, context: str) -> ApiClient:
     try:
         config.load_kube_config(context=context)
     except config.ConfigException:
-        # Fallback: use the current context of the default kubeconfig.
         # kind create cluster already sets the current context.
         config.load_kube_config()
     return ApiClient()

@@ -20,6 +20,7 @@ apps/web/tsconfig.tsbuildinfo
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/kubeconfigs/
 *.db
 *.db-wal
 *.db-shm

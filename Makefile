@@ -79,7 +79,8 @@ kind-create: ## Create the incidentforge kind cluster (idempotent)
 .PHONY: kind-rbac
 kind-rbac: ## Apply RBAC roles to the kind cluster
 	@printf "$(BOLD)Applying RBAC…$(RESET)\n"
-	kubectl --context kind-incidentforge apply -f infra/kind/rbac.yaml
+	@kind get kubeconfig --name incidentforge > /tmp/if-kubeconfig.yaml
+	kubectl --kubeconfig /tmp/if-kubeconfig.yaml apply -f infra/kind/rbac.yaml
 	@printf "$(GREEN)✓$(RESET) RBAC applied\n"
 
 .PHONY: kind-kubeconfig
