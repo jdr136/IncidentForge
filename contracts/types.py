@@ -10,6 +10,7 @@ Version: 1.0
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -114,7 +115,9 @@ class RunContext:
         allowed_resources: list[str] | None = None,
         allowed_buckets: list[str] | None = None,
     ) -> RunContext:
-        short = run_id.replace("run_", "")[:8].lower()
+        raw_short = run_id.replace("run_", "")[:8].lower()
+        # Kubernetes namespace names must be RFC 1123 labels.
+        short = re.sub(r"[^a-z0-9-]", "-", raw_short).strip("-") or "run"
         return cls(
             run_id=run_id,
             run_short_id=short,

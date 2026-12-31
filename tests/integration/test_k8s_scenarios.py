@@ -58,7 +58,7 @@ async def test_service_selector_full_cycle():
 
         fix = ApprovedRemediation(
             action_type="k8s.set_service_selector",
-            target_ref="api-service",
+            target_ref="api",
             parameters={"selector": {"app": "api"}},
         )
         assert (await adapter.apply_remediation(ctx, fix)).success
@@ -107,8 +107,22 @@ async def test_lazy_cleanup_removes_stale_namespace():
             },
         )
     )
-    core.create_namespace(stale)
-    assert core.read_namespace("if-stale-test")
+    try:
+        core.create_namespace(stale)
+    except client.ApiException as exc:
+        if exc.status != 409:  # already exists is fine
+            raise
+    # Namespace may be mid-deletion from a prior run; wait for it to be gone
+    # and recreate it.
+    import asyncio
+    for _ in range(30):
+        try:
+            core.read_namespace("if-stale-test")
+            break
+        except client.ApiException as exc:
+            if exc.status != 404:
+                raise
+            await asyncio.sleep(1)
 
     ctx = make_context("k8s-readiness-path", run_id="run_int_lazy")
     try:

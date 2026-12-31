@@ -22,12 +22,35 @@ SCENARIOS_ROOT = Path(__file__).resolve().parents[2] / "scenarios"
 def _kind_cluster_available() -> bool:
     """Return True only if the incidentforge kind cluster is reachable."""
     try:
+        # Use kind's own kubeconfig; ~/.kube/config may be unreadable on macOS.
+        import tempfile
         result = subprocess.run(
-            ["kubectl", "--context", "kind-incidentforge", "get", "nodes", "--no-headers"],
+            ["kind", "get", "clusters"],
             capture_output=True,
+            text=True,
             timeout=10,
         )
-        return result.returncode == 0
+        if result.returncode != 0 or "incidentforge" not in result.stdout.split():
+            return False
+        kubeconfig = subprocess.run(
+            ["kind", "get", "kubeconfig", "--name", "incidentforge"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as tmp:
+            tmp.write(kubeconfig)
+            tmp_path = tmp.name
+        try:
+            check = subprocess.run(
+                ["kubectl", "--kubeconfig", tmp_path, "get", "nodes", "--no-headers"],
+                capture_output=True,
+                timeout=10,
+            )
+            return check.returncode == 0
+        finally:
+            Path(tmp_path).unlink(missing_ok=True)
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
 
@@ -35,7 +58,16 @@ def _kind_cluster_available() -> bool:
 def _kubeconfig_available() -> bool:
     obs = os.environ.get("KUBECONFIG_OBSERVER", "")
     ctrl = os.environ.get("KUBECONFIG_CONTROLLER", "")
-    return bool(obs and ctrl and Path(obs).exists() and Path(ctrl).exists())
+    root = Path(__file__).resolve().parents[2]
+    if not (obs and ctrl):
+        return False
+    obs_path = Path(os.path.expanduser(obs))
+    ctrl_path = Path(os.path.expanduser(ctrl))
+    if not obs_path.is_absolute():
+        obs_path = root / obs_path
+    if not ctrl_path.is_absolute():
+        ctrl_path = root / ctrl_path
+    return obs_path.exists() and ctrl_path.exists()
 
 
 requires_cluster = pytest.mark.skipif(

@@ -24,13 +24,13 @@ setup:
 
 fault:
   action: k8s.patch_service_selector
-  ref: api-service
+  ref: api
   parameters:
     selector:
       app: api-broken   # original label is "app: api"
   manifestation_checks:
     - type: k8s.service_no_ready_endpoints
-      ref: api-service
+      ref: api
 
 private_expected:
   allowed_root_cause_ids:
@@ -43,6 +43,6 @@ private_expected:
     - k8s.set_service_selector
   post_fix_checks:
     - type: k8s.service_has_ready_endpoint
-      ref: api-service
+      ref: api
     - type: k8s.deployment_available
       ref: api
