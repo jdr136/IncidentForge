@@ -111,6 +111,7 @@ test: ## Run unit + contract tests (no live infra required)
 .PHONY: test-integration
 test-integration: ## Run integration tests (skips cleanly if kind cluster unavailable)
 	@printf "$(BOLD)Running integration tests…$(RESET)\n"
+	set -a && . ./.env 2>/dev/null || true; set +a; \
 	PYTHONPATH="$(ROOT):$(API_DIR)" uv run pytest tests/integration/ -v --tb=short
 
 .PHONY: test-e2e
