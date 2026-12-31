@@ -262,3 +262,15 @@ class KubernetesAdapter:
                             )
         except Exception as exc:
             logger.warning("Stale namespace cleanup failed: %s", exc)
+
+    async def _wait_namespace_deleted(self, core_v1, namespace: str) -> None:
+        """Wait until a namespace is fully deleted (or timeout)."""
+        for _ in range(60):
+            try:
+                core_v1.read_namespace(namespace)
+            except client.ApiException as exc:
+                if exc.status == 404:
+                    return
+                raise
+            await asyncio.sleep(1)
+        logger.warning("Timed out waiting for namespace %s deletion", namespace)
