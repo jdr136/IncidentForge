@@ -80,7 +80,7 @@ def get_tool_gateway():
         from app.investigator.gateway import KubernetesToolGateway
         from app.labs.kubernetes.clients import get_observer_client
         client = get_observer_client()
-        gw = KubernetesToolGateway(observer_client=client)
+        gw = KubernetesToolGateway(api_client=client)
         logger.info("KubernetesToolGateway initialised")
         return gw
     except Exception as exc:

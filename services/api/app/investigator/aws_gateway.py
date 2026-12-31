@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", ".."))
-from app.investigator.gateway import _sanitise_and_limit
+from app.investigator.gateway import MAX_PAYLOAD_BYTES
 from app.investigator.tools.aws_s3 import (
     aws_s3_head_bucket,
     aws_s3_head_object,
@@ -72,7 +72,17 @@ class AWSToolGateway:
             logger.warning("Tool %s execution error: %s", tool_name, exc)
             raw_payload = {"error": str(exc), "tool": tool_name}
 
-        payload, truncated = _sanitise_and_limit(raw_payload)
+        # Truncate if payload exceeds the size cap (same policy as k8s gateway)
+        truncated = False
+        raw_bytes = json.dumps(raw_payload, sort_keys=True).encode()
+        if len(raw_bytes) > MAX_PAYLOAD_BYTES:
+            payload = {
+                "_truncated": True,
+                "_note": f"Payload exceeded {MAX_PAYLOAD_BYTES // 1024} KiB limit and was dropped.",
+            }
+            truncated = True
+        else:
+            payload = raw_payload
         seq = await self._evidence_repo.next_seq(context.run_id)
         evidence_id = f"ev_{context.run_short_id}_{seq:04d}"
         sha256 = hashlib.sha256(
