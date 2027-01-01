@@ -31,7 +31,7 @@ KUBERNETES_TOOLS: list[ToolDefinition] = [
             "properties": {
                 "label_filter": {
                     "type": "string",
-                    "description": "Optional label selector, e.g. 'app=api'",
+                    "description": "Optional label selector in key=value form",
                 }
             },
         },

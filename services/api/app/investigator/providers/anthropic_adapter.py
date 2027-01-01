@@ -17,7 +17,11 @@ from typing import Any
 from anthropic import AsyncAnthropic
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', '..', '..'))
-from app.investigator.prompt import INVESTIGATOR_SYSTEM_PROMPT, SUBMIT_DIAGNOSIS_DESCRIPTION
+from app.investigator.prompt import (
+    INVESTIGATOR_SYSTEM_PROMPT,
+    SUBMIT_DIAGNOSIS_DESCRIPTION,
+    root_cause_id_schema,
+)
 from app.investigator.tool_names import decode_tool_name, encode_tool_name
 from contracts.types import (
     ApprovedRemediation,
@@ -253,13 +257,7 @@ def _build_anthropic_tools(tools: list[ToolDefinition]) -> list[dict]:
             "type": "object",
             "required": ["root_cause_id", "summary", "confidence", "evidence_ids"],
             "properties": {
-                "root_cause_id": {
-                    "type": "string",
-                    "description": (
-                        "The identified root cause ID, e.g. K8S_READINESS_PATH_MISMATCH. "
-                        "Use UNKNOWN if evidence is insufficient."
-                    ),
-                },
+                "root_cause_id": root_cause_id_schema(),
                 "summary": {
                     "type": "string",
                     "description": "Human-readable explanation of the root cause.",
