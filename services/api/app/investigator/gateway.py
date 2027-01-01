@@ -23,7 +23,7 @@ from app.investigator.tools.kubernetes import (
     k8s_list_services,
 )
 from app.investigator.tools.registry import KUBERNETES_TOOLS, TOOLS_BY_NAME
-from app.labs.kubernetes.clients import as_client_factory
+from app.labs.kubernetes.clients import as_client_factory, check_client_credentials
 from app.persistence.evidence_repository import EvidenceRepository
 from contracts.types import EvidenceItem, RunContext, ToolDefinition
 
@@ -83,6 +83,10 @@ class KubernetesToolGateway:
     def __init__(self, api_client=None) -> None:
         self._client_factory = as_client_factory(api_client)
         self._evidence_repo = EvidenceRepository()
+
+    def check_live(self) -> None:
+        """Raise unless the cluster accepts the observer credentials this gateway uses."""
+        check_client_credentials(self._client_factory())
 
     async def call(
         self,

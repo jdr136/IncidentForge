@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from kubernetes import config
-from kubernetes.client import ApiClient
+from kubernetes.client import ApiClient, AuthenticationV1Api, V1SelfSubjectReview
 from kubernetes.config import kube_config
 
 # clients.py lives at services/api/app/labs/kubernetes/clients.py
@@ -69,6 +69,21 @@ def get_observer_client() -> ApiClient:
 
 def get_controller_client() -> ApiClient:
     return _load_kubeconfig("KUBECONFIG_CONTROLLER", "incidentforge-controller")
+
+
+def check_client_credentials(api_client: ApiClient) -> None:
+    """
+    Make one authenticated call with this client. Raises if the cluster rejects
+    its credentials.
+
+    ServiceAccount tokens expire after 24h, and a client holding an expired
+    token still constructs without error. Pass the client a component actually
+    uses: a long-lived client keeps the token it was built with, so refreshing
+    the kubeconfig on disk does not fix it until the API restarts.
+    """
+    AuthenticationV1Api(api_client).create_self_subject_review(
+        body=V1SelfSubjectReview(), _request_timeout=5
+    )
 
 
 def as_client_factory(client_or_factory) -> Callable[[], ApiClient]:

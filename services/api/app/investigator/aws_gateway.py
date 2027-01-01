@@ -41,6 +41,10 @@ class AWSToolGateway:
         self._s3 = s3_client
         self._evidence_repo = EvidenceRepository()
 
+    def check_live(self) -> None:
+        """Raise unless the emulator answers an authenticated call from this gateway's client."""
+        self._s3.list_buckets()
+
     async def call(
         self,
         context: RunContext,

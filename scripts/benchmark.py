@@ -399,7 +399,11 @@ def main() -> None:
         else:
             skipped.append(scenario)
     for scenario in skipped:
-        print(f"SKIP: {scenario['id']} — {scenario['environment']} lab is not in real mode")
+        reason = labs.get(scenario["environment"], {}).get("reason")
+        print(
+            f"SKIP: {scenario['id']} — {scenario['environment']} lab is not in real mode"
+            + (f" ({reason})" if reason else "")
+        )
     if skipped:
         print(
             "  Start the lab (make bootstrap / make emulator-up) or pass "

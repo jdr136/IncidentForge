@@ -40,6 +40,10 @@ class AWSEmulatorAdapter:
         self.allowed_buckets: list[str] = []
         self._refresh_allowed_buckets()
 
+    def check_live(self) -> None:
+        """Raise unless the emulator answers an authenticated call from this adapter's client."""
+        self._s3.list_buckets()
+
     def _refresh_allowed_buckets(self) -> None:
         """Collect buckets from AWS scenario fixtures for the tool allowlist."""
         buckets: set[str] = set()

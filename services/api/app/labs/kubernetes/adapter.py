@@ -21,7 +21,7 @@ from kubernetes.client import ApiClient
 
 from app.labs.kubernetes.action_dispatcher import KubernetesActionDispatcher
 from app.labs.kubernetes.check_runner import KubernetesCheckRunner
-from app.labs.kubernetes.clients import as_client_factory
+from app.labs.kubernetes.clients import as_client_factory, check_client_credentials
 from contracts.types import ApprovedRemediation, CheckResult, CheckSpec, RunContext
 
 logger = logging.getLogger(__name__)
@@ -41,6 +41,10 @@ class KubernetesAdapter:
         self._scenarios_root = scenarios_root
         self._check_runner = KubernetesCheckRunner(controller_client)
         self._action_dispatcher = KubernetesActionDispatcher(controller_client)
+
+    def check_live(self) -> None:
+        """Raise unless the cluster accepts the controller credentials this adapter uses."""
+        check_client_credentials(self._client_factory())
 
     async def prepare(self, context: RunContext) -> CheckResult:
         """
