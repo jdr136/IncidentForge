@@ -111,13 +111,40 @@ class AnthropicProviderAdapter:
             # Append assistant turn to message history
             messages.append({"role": "assistant", "content": response.content})
 
-            # If no tool use, the model gave a text response — try to extract
+            # If no tool use, the model gave a text response. Do not accept
+            # free-form text as the final diagnosis: force a structured
+            # submit_diagnosis call so the output contract is always met.
             if response.stop_reason == "end_turn":
                 text = " ".join(
                     block.text for block in response.content
                     if hasattr(block, "text")
                 )
-                diagnosis = _extract_diagnosis_from_text(text)
+                logger.warning(
+                    "Model returned text without a tool call; forcing submit_diagnosis"
+                )
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "You must call the submit_diagnosis tool with your final "
+                        "structured conclusion. Do not respond with prose. "
+                        f"Your draft was: {text[:1000]}"
+                    ),
+                })
+                final_response = await self._client.messages.create(
+                    model=self._model,
+                    max_tokens=MAX_TOKENS,
+                    system=system_prompt,
+                    messages=messages,
+                    tools=anthropic_tools,
+                    tool_choice={"type": "tool", "name": SUBMIT_DIAGNOSIS_TOOL_NAME},
+                )
+                for block in final_response.content:
+                    if (
+                        block.type == "tool_use"
+                        and block.name == SUBMIT_DIAGNOSIS_TOOL_NAME
+                    ):
+                        diagnosis = _parse_diagnosis(block.input)
+                        break
                 break
 
             # Process content blocks

@@ -104,10 +104,36 @@ class OpenAIProviderAdapter:
             messages.append(msg.model_dump(exclude_none=True))
 
             if not msg.tool_calls:
-                # Model returned text without calling a tool (shouldn't happen with tool_choice)
-                # Try to extract a diagnosis from the text as a fallback
-                logger.warning("Model returned text without tool call; attempting JSON extraction")
-                diagnosis = _extract_diagnosis_from_text(msg.content or "")
+                # Model returned text instead of a structured tool call.
+                # Do not accept prose: force a final submit_diagnosis call.
+                logger.warning("Model returned text without tool call; forcing submit_diagnosis")
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "You must call the submit_diagnosis function with your "
+                        "final structured conclusion. Do not respond with prose. "
+                        f"Your draft was: {(msg.content or '')[:1000]}"
+                    ),
+                })
+                forced = await self._client.chat.completions.create(
+                    model=self._model,
+                    messages=messages,
+                    tools=openai_tools,
+                    tool_choice={
+                        "type": "function",
+                        "function": {"name": SUBMIT_DIAGNOSIS_TOOL_NAME},
+                    },
+                    temperature=temperature,
+                    seed=seed,
+                )
+                forced_msg = forced.choices[0].message
+                for tc in (forced_msg.tool_calls or []):
+                    fn_name = decode_tool_name(tc.function.name, [t.name for t in tools])
+                    if fn_name == SUBMIT_DIAGNOSIS_TOOL_NAME:
+                        try:
+                            diagnosis = _parse_diagnosis(json.loads(tc.function.arguments))
+                        except json.JSONDecodeError:
+                            pass
                 break
 
             tool_response_messages: list[ChatCompletionMessageParam] = []
