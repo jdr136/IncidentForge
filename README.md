@@ -89,12 +89,12 @@ make doctor
 
 ```bash
 # 1. Clone
-git clone https://github.com/your-org/incidentforge.git
-cd incidentforge
+git clone https://github.com/jdr136/IncidentForge.git
+cd IncidentForge
 
 # 2. Configure
 cp .env.example .env
-# Edit .env — set OPENAI_API_KEY at minimum
+# Edit .env — set OPENAI_API_KEY at minimum (ANTHROPIC_API_KEY enables Claude)
 
 # 3. Install deps and create the kind cluster (once)
 make bootstrap
@@ -119,7 +119,7 @@ Open **http://localhost:3000** to see the UI.
 With both servers running and `OPENAI_API_KEY` set:
 
 1. Open http://localhost:3000
-2. The **Scenario Library** shows three scenario cards
+2. The **Scenario Library** shows four scenario cards
 3. Click **"API pods never become ready"** to select it
 4. Choose your model from the selector (defaults to `gpt-4o`)
 5. Click **Run** — you're redirected to the live run page
@@ -153,28 +153,60 @@ python3 scripts/benchmark.py --provider openai --provider anthropic \
 
 The benchmark refuses to include results from labs that aren't in real mode
 (the AWS scenario is skipped until `make emulator-up` + `make emulator-smoke`
-passes). Results are printed as a table and saved to
+passes). A lab counts as real only if it answers an authenticated call when
+the benchmark starts, so expired cluster tokens are reported instead of
+producing failed runs. Results are printed as a table and saved to
 `data/benchmark_<timestamp>.json`.
 
 ### Latest results
 
-gpt-4o, 3 trials per scenario, temperature 0, 2026-12-31. All runs against
-real local infrastructure (kind + AWS Emulator). Raw data:
-`data/benchmark_20261231T220827.json` (two earlier runs: 9/12 and 6/12
-root-cause accuracy — model variability between runs is expected).
+`gpt-4o` and `claude-sonnet-5-6`, 3 trials per scenario, scenario version 1,
+2027-01-01. All 24 runs were against real local infrastructure (kind + AWS
+Emulator); none ran in STUB mode. Raw data:
+`data/benchmark_20270101T091611.json` (local, not committed).
 
-| Scenario | Root cause | Verified fix |
-|---|---|---|
-| `aws-s3-missing-object` | 3/3 (100%) | 3/3 (100%) |
-| `k8s-crashloop-configmap` | 2/3 (67%) | 2/2 (100%) |
-| `k8s-service-selector` | 2/3 (67%) | 2/2 (100%) |
-| `k8s-readiness-path` | 1/3 (33%) | 1/1 (100%) |
-| **Overall** | **8/12 (67%)** | **8/8 (100%)** |
+| Scenario | gpt-4o root cause | gpt-4o verified fix | claude-sonnet-5-6 root cause | claude-sonnet-5-6 verified fix |
+|---|---|---|---|---|
+| `aws-s3-missing-object` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `k8s-crashloop-configmap` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `k8s-readiness-path` | 3/3 | 2/3 | 3/3 | 3/3 |
+| `k8s-service-selector` | 3/3 | 3/3 | 3/3 | 3/3 |
+| **Overall** | **12/12** | **11/12** | **12/12** | **12/12** |
 
-The headline result: **every fix the model proposed and the typed policy
-allowed actually worked when applied to real infrastructure**. The
-`not_evaluated` cases are runs where the model returned `UNKNOWN` and
-proposed no fix, so there was nothing to verify.
+The one failed fix is what this project exists to catch. In one
+`k8s-readiness-path` trial, gpt-4o named the correct root cause with
+confidence 1.0 and then proposed a fix whose path was the unfilled
+placeholder `<HTTP path>`. Its own notes said the correct path "is not
+specified in the available evidence", although the Deployment evidence it
+had just collected showed the liveness probe configured with the working
+path. The structural
+rubric gave that remediation full marks, because an action, a target and
+parameters were all present. Only applying it to the cluster showed it did
+not work: the Deployment had 0 available replicas.
+
+How to read these numbers:
+
+- **Small sample.** Three trials per cell. 11/12 against 12/12 is one run and
+  is not a ranking of the two models.
+- **Root cause is a choice, not free text.** Every model picks from the same
+  public catalogue of 16 root-cause ids, shown for every incident in
+  alphabetical order. Each scenario accepts exactly one of them.
+- **Fixes are typed.** The model picks one of four actions and must supply the
+  target and parameters from evidence; the prompt shows placeholders, never
+  values. There is one action per fault class, so choosing the action is easy
+  once the diagnosis is right. The parameters and the verification are what
+  is being tested.
+- **Sampling settings differ.** OpenAI runs use temperature 0. The Anthropic
+  API no longer accepts a temperature, so Claude runs use the provider
+  default. No seed is set.
+- **Four scenarios, beginner to intermediate.** One contains a red herring.
+- **Earlier results are not comparable.** Figures published here before
+  2027-01-01 (gpt-4o, between 6/12 and 9/12 root cause, 100% verified fixes) came
+  from a prompt whose example fix parameters matched the answers and whose
+  example root-cause id was one scenario's answer, with free-text ids matched
+  against an alias list. Both are fixed, and
+  `tests/unit/test_prompt_ground_truth.py` now fails if a scenario or fixture
+  value appears in anything sent to the model.
 
 For a live head-to-head in the browser, open
 **http://localhost:3000/compare** (or run `make compare`). Pick a scenario and
@@ -210,7 +242,7 @@ verification outcomes are shown side by side.
 ## Security model
 
 - **Read-only investigator.** The LLM calls only `get/list/watch` operations on approved resources. Write verbs, Secrets, and system namespaces are explicitly blocked.
-- **Ground truth separation.** `private_expected`, fixture paths, fault parameters, and answer keys are never serialised into API responses, investigator prompts, or tool outputs.
+- **Ground truth separation.** `private_expected`, fixture paths, fault parameters, and answer keys are never serialised into API responses, investigator prompts, or tool outputs. The prompt's root-cause and action catalogues are public and identical for every incident, and a regression test checks that no scenario or fixture value appears in them.
 - **Fail-closed AWS adapter.** The Boto3 adapter checks all five safety conditions before making any call. No silent fallback to real AWS endpoints.
 - **Typed remediations only.** The investigator proposes an `action_type` from the scenario's allowlist. The trusted controller executes it — never arbitrary shell or `kubectl` commands.
 - **Explicit verification gate.** The UI requires a click to trigger `POST /runs/{id}/verify`. The fix is not applied automatically.
@@ -228,7 +260,7 @@ services/api/       FastAPI backend
     domain/         State machine, event bus, orchestrator
     scenarios/      Loader, schema validation, registry (public/private split)
     labs/           Kubernetes and AWS Emulator adapters
-    investigator/   Provider adapter (OpenAI) and tool gateway
+    investigator/   Provider adapters (OpenAI, Anthropic), prompt and tool gateway
     evaluation/     Deterministic evaluator and scoring rubric
     persistence/    SQLite repositories
 apps/web/           Next.js frontend
@@ -248,6 +280,9 @@ scripts/            Bootstrap, smoke and demo scripts
 # LLM — required for real AI investigations
 OPENAI_API_KEY=sk-...
 OPENAI_MODEL=gpt-4o
+# Optional — enables the Claude provider
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-sonnet-5-6
 
 # Server
 API_HOST=127.0.0.1
@@ -278,6 +313,12 @@ lsof -ti :8000 | xargs kill -9
 **Scenario runs in STUB mode / AI says "no key":**
 Set `OPENAI_API_KEY` in `.env` and restart `make dev-api`.
 
+**`GET /api/v1/labs/health` reports the Kubernetes lab as `unavailable`:**
+The ServiceAccount tokens expire after 24 hours. Run `make kind-kubeconfig`, then restart `make dev-api`: the running API keeps the tokens it started with.
+
+**`POST /runs` returns `UNSUPPORTED_MODEL`:**
+A configured provider only runs the models listed by `GET /api/v1/providers`. Set `OPENAI_MODEL` or `ANTHROPIC_MODEL` in `.env` to add one, then restart `make dev-api`.
+
 **kind cluster not found after bootstrap:**
 ```bash
 make clean-cluster
@@ -307,7 +348,8 @@ See [`AGENTS.md`](AGENTS.md) for the agent collaboration rules, work-package own
 
 Architectural decisions are recorded in `.agents/decisions/`. Key ones:
 
-- LLM provider: OpenAI first; Anthropic/Ollama later via `ProviderAdapter` abstraction
+- LLM providers: OpenAI and Anthropic via the `ProviderAdapter` abstraction; the model chosen per run is the model called
+- Root-cause ids: a public closed catalogue, the same for every incident
 - Platform: Apple Silicon (aarch64) only for MVP
 - kind cluster: persistent, created once at `make bootstrap`
 - Model selector: runtime UI control (`GET /api/v1/providers`)
