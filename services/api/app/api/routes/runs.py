@@ -18,6 +18,7 @@ from app.api.dependencies import (
     get_adapters_for_scenario,
     get_provider_for_run,
     get_scenario_registry,
+    supported_models_for_run,
 )
 from app.api.run_report import render_run_markdown
 from app.domain.event_bus import event_bus
@@ -69,6 +70,7 @@ async def start_run(
     Start a new lab run. Returns 202 Accepted.
     Returns 409 LAB_BUSY if another run is active.
     Returns 404 if the scenario is not found.
+    Returns 400 UNSUPPORTED_MODEL if a configured provider does not offer the model.
     """
     # Validate scenario exists
     try:
@@ -78,6 +80,17 @@ async def start_run(
             status_code=404,
             detail={"code": "SCENARIO_NOT_FOUND",
                     "message": f"Scenario '{request.scenario_id}' v{request.scenario_version} not found"},
+        )
+
+    # A configured provider only runs the models it advertises. Rejecting here
+    # avoids preparing the lab and injecting a fault for a run that cannot start.
+    allowed_models = supported_models_for_run(request.provider)
+    if allowed_models is not None and request.model not in allowed_models:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "UNSUPPORTED_MODEL",
+                    "message": f"Model '{request.model}' is not available for provider "
+                               f"'{request.provider}'. Available: {', '.join(allowed_models)}"},
         )
 
     run_repo = RunRepository()
@@ -133,7 +146,7 @@ async def start_run(
             run_id, request.scenario_id, run_repo, event_repo,
             scenario_adapter=scenario_adapter,
             tool_gateway=tool_gateway,
-            provider_adapter=get_provider_for_run(request.provider),
+            provider_adapter=get_provider_for_run(request.provider, request.model),
         ),
         name=f"orchestrate-{run_id}",
     )

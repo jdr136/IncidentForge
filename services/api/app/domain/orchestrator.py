@@ -166,6 +166,8 @@ async def _run_lifecycle(
         await _real_lifecycle(
             run_id, context, run_repo, event_repo, advance,
             scenario_adapter, tool_gateway, provider_adapter,
+            seed=run.seed if run else None,
+            temperature=run.temperature if run else 0.0,
         )
     else:
         await _stub_lifecycle(run_id, context, run_repo, event_repo, advance, scenario_id)
@@ -180,8 +182,14 @@ async def _real_lifecycle(
     scenario_adapter: Any,
     tool_gateway: Any,
     provider_adapter: Any,
+    seed: int | None = None,
+    temperature: float = 0.0,
 ) -> None:
-    """Full real pipeline with live k8s and OpenAI."""
+    """
+    Full real pipeline against the live lab and the run's LLM provider.
+    seed and temperature are the values requested for the run; a provider
+    that cannot honour one ignores it (see the provider adapters).
+    """
 
     # ── PREPARING ───────────────────────────────────────────────────────────
     await advance(RunStatus.PREPARING, RunEventType.STAGE_CHANGED, "Preparing lab environment")
@@ -255,8 +263,8 @@ async def _real_lifecycle(
             tool_gateway=tool_gateway,
             context=context,
             max_tool_calls=int(os.environ.get("TOOL_BUDGET", "12")),
-            seed=None,
-            temperature=0.0,
+            seed=seed,
+            temperature=temperature,
         ),
         timeout=int(os.environ.get("INVESTIGATION_TIMEOUT_S", "120")),
     )

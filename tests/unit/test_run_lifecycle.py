@@ -530,6 +530,108 @@ async def test_post_runs_404_unknown_scenario(api_client):
     assert r.json()["detail"]["code"] == "SCENARIO_NOT_FOUND"
 
 
+async def test_post_runs_routes_requested_model_to_provider(api_client, provider_env, monkeypatch):
+    """The model in the request body selects the adapter, not just the run label."""
+    import app.api.routes.runs as runs_mod
+
+    real_lookup = runs_mod.get_provider_for_run
+    bound_models: list[str] = []
+
+    def spy(provider_id: str, model: str | None = None):
+        bound_models.append(real_lookup(provider_id, model)._model)
+        return None  # keep the run in stub mode: no lab work, no LLM call
+
+    monkeypatch.setattr(runs_mod, "get_provider_for_run", spy)
+
+    r = await api_client.post("/api/v1/runs", json={
+        **_START_PAYLOAD,
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+    })
+    assert r.status_code == 202
+    assert r.json()["model"] == "gpt-4o-mini"
+    assert bound_models == ["gpt-4o-mini"]
+
+
+async def test_post_runs_400_model_not_offered_by_provider(api_client, provider_env):
+    r = await api_client.post("/api/v1/runs", json={
+        **_START_PAYLOAD,
+        "provider": "anthropic",
+        "model": "claude-3-5-sonnet-20241022",
+    })
+    assert r.status_code == 400
+    detail = r.json()["detail"]
+    assert detail["code"] == "UNSUPPORTED_MODEL"
+    assert "claude-sonnet-5-6" in detail["message"]
+
+    # Rejected before anything was created: no run record, lab not locked.
+    assert (await api_client.get("/api/v1/runs")).json() == []
+    r_ok = await api_client.post("/api/v1/runs", json=_START_PAYLOAD)
+    assert r_ok.status_code == 202
+
+
+async def test_post_runs_keyless_provider_stays_in_stub_mode(api_client, provider_env, monkeypatch):
+    """Without an API key the provider is not configured, so the model is only a label."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+
+    r = await api_client.post("/api/v1/runs", json={
+        **_START_PAYLOAD,
+        "provider": "anthropic",
+        "model": "any-label",
+    })
+    assert r.status_code == 202
+
+
+async def test_real_lifecycle_passes_run_seed_and_temperature_to_provider(tmp_db):
+    """The seed and temperature stored on the run are what the provider is called with."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    import app.persistence.database as db_mod
+    from app.domain.orchestrator import run_scenario
+
+    from contracts.types import Diagnosis, InvestigationResult
+
+    await db_mod.init_db()
+    run_repo, event_repo = RunRepository(), EventRepository()
+    run = _make_run("run_seedtemp").model_copy(update={
+        "scenario_id": "k8s-readiness-path",
+        "seed": 7,
+        "temperature": 0.3,
+    })
+    await run_repo.create(run)
+
+    # Mocked lab and provider: this checks the wiring, not the infrastructure.
+    step_ok = SimpleNamespace(success=True, message="ok")
+    lab = MagicMock(allowed_buckets=[])
+    lab.prepare = AsyncMock(return_value=step_ok)
+    lab.inject = AsyncMock(return_value=step_ok)
+    lab.confirm_fault = AsyncMock(return_value=step_ok)
+    gateway = MagicMock()
+    gateway.available_tools.return_value = []
+    provider = MagicMock()
+    provider.investigate = AsyncMock(return_value=InvestigationResult(
+        run_id=run.id,
+        tool_calls=[],
+        diagnosis=Diagnosis(
+            root_cause_id="UNKNOWN", summary=".", confidence=0.0, evidence_ids=[],
+        ),
+        total_duration_ms=1,
+        provider="test-provider",
+        model="test-model",
+    ))
+
+    await run_scenario(
+        run.id, run.scenario_id, run_repo, event_repo,
+        scenario_adapter=lab, tool_gateway=gateway, provider_adapter=provider,
+    )
+
+    kwargs = provider.investigate.call_args.kwargs
+    assert kwargs["seed"] == 7
+    assert kwargs["temperature"] == 0.3
+    assert (await run_repo.get(run.id)).status == RunStatus.AWAITING_VERIFICATION
+
+
 async def test_get_run_200(api_client):
     r_post = await api_client.post("/api/v1/runs", json=_START_PAYLOAD)
     run_id = r_post.json()["run_id"]

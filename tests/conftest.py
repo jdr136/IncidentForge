@@ -31,3 +31,23 @@ def tmp_db(tmp_path, monkeypatch):
     except ImportError:
         pass
     yield db_file
+
+
+@pytest.fixture
+def provider_env(monkeypatch):
+    """
+    Configure both LLM providers with fake keys and no model overrides, and
+    reset the per-process adapter caches so each test builds its own adapters.
+    The keys are not real: tests using this must mock the SDK client.
+    """
+    from app.api import dependencies as deps
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("ANTHROPIC_MODEL", raising=False)
+    deps._build_provider_adapter.cache_clear()
+    deps.get_provider_registry.cache_clear()
+    yield
+    deps._build_provider_adapter.cache_clear()
+    deps.get_provider_registry.cache_clear()
